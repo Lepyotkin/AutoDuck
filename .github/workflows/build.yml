@@ -1,0 +1,36 @@
+name: Сборка APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Права на запуск скриптов (при загрузке через браузер они теряются)
+        run: chmod +x gradlew tests/run.sh
+
+      - name: Проверка ядра на имитации игры
+        run: ./tests/run.sh
+
+      - name: Принять лицензии Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Сборка APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Приложить APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DuckAuto-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

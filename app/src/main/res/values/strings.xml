@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Duck Auto</string>
+    <string name="service_description">Duck Auto читает текст на экране игры и нажимает кнопки: кормит уток и смотрит рекламу. Ничего не отправляет в интернет.</string>
+</resources>

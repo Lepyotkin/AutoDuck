@@ -1,0 +1,370 @@
+package ru.duckauto.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+
+import ru.duckauto.core.Ads;
+import ru.duckauto.core.Cfg;
+import ru.duckauto.core.Reader;
+import ru.duckauto.core.Types.Zone;
+
+/** Все настройки на одном экране, по разделам. Строки собираются заново после каждого изменения — подписи всегда актуальны. */
+public final class SettingsActivity extends Activity {
+    private Cfg cfg;
+    private LinearLayout col, section;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        cfg = App.cfg(this);
+        col = Ui.screen(this, "Настройки", "Изменения сохраняются сразу");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        render();
+    }
+
+    private void render() {
+        // оставляем заголовок (два первых элемента), остальное строим заново
+        while (col.getChildCount() > 2) col.removeViewAt(2);
+
+        head("Кормление");
+        tog("priceCheck", "Проверять цену кормления", "Цена выше предела для уровня и редкости — утку пропускаем");
+        tog("recheck", "Перепроверить цену после первых кликов", "Один раз: после нескольких кликов пауза и повторное чтение цены. Цена не ниже предела — не кормим, листаем дальше");
+        num("recheckAfter", "Сколько кликов до проверки цены", null, 1, 50, "кл.", true, 1, null);
+        num("recheckPause", "Пауза перед проверкой цены", "Чтобы цена успела обновиться", 0, 3000, "мс", true, 1, null);
+        tog("priceUnknownSkip", "Цена не прочиталась — пропускать утку", "Если выключено — такую утку кормят как обычно");
+        go("Клики по уткам", "Сколько раз нажать для каждой редкости и уровня", new Runnable() { @Override public void run() { table("clicks"); } });
+        go("Предельные цены", "Выше этой цены утку не кормим (0 — без предела)", new Runnable() { @Override public void run() { table("maxPrice"); } });
+        num("xlMul", "Множитель кликов для XL", "Умножает число кликов у уток с пометкой XL", 0.1, 5, "×", false, 1, null);
+        num("busyClicks", "Кликов у занятой утки", "«Занята с другой уткой»", 0, 50, "кл.", true, 1, null);
+        num("maxDucks", "Не больше уток за проход", "Защита от бесконечного цикла", 1, 1000, "шт.", true, 1, null);
+        num("unknownStop", "Стоп, если не распознано подряд", "0 — не останавливаться", 0, 20, "шт.", true, 1, "выкл.");
+
+        head("Скорость кликов");
+        num("pause", "Пауза между кликами", null, 0, 1000, "мс", true, 1, null);
+        num("pressMs", "Длительность нажатия", null, 1, 200, "мс", true, 1, null);
+        num("jitter", "Случайная добавка к паузе", "От 0 до этого значения", 0, 500, "мс", true, 1, "нет");
+        num("batch", "Кликов в одном жесте", "Больше — быстрее. Если игра пропускает клики — уменьшите", 1, 10, "кл.", true, 1, null);
+        num("postClickWait", "Ждать окно «Duck ready» после кликов", null, 0, 2000, "мс", true, 1, "не ждать");
+
+        head("Чтение экрана");
+        tog("readGameOnly", "Читать текст только в окне игры", "Быстрее и надёжнее, когда сверху другие приложения");
+        go("Зона чтения текста", "Сейчас: " + zoneText("readZone") + ". Чем меньше зона, тем быстрее чтение", new Runnable() { @Override public void run() { readZoneMenu(); } });
+        num("scanTimeout", "Предел времени распознавания утки", null, 300, 10000, "мс", true, 1, null);
+        num("priceWait", "Сколько ждать цену после распознавания", null, 0, 3000, "мс", true, 1, null);
+        tog("showTiming", "Показывать время чтения в статусе", null);
+        tog("popupWatch", "Следить за окнами во время кликов", "Окно «Duck ready» и награды останавливают клики");
+        tog("breedWatch", "Останавливать клики, когда утка готова к разведению", null);
+        tog("winClose", "Закрывать окна наград", "«Ежедневная награда», «Сытые игры» и другие");
+        go("Проверить чтение карточки", "Откройте утку в игре — через 8 секунд бот покажет, что он видит", new Runnable() { @Override public void run() { testReader(); } });
+
+        head("Листание");
+        opt("swipeDir", "Направление свайпа", "К следующей утке", new String[]{"rl", "lr"}, new String[]{"справа налево", "слева направо"});
+        num("swipeY", "Высота свайпа", "Доля высоты экрана", 0.1, 0.9, "%", false, 100, null);
+        num("swipeDur", "Длительность свайпа", null, 50, 2000, "мс", true, 1, null);
+        num("afterSwipe", "Максимум ожидания после свайпа", "Дольше этого карточку не ждём", 300, 5000, "мс", true, 1, null);
+        num("settleMin", "Минимальная пауза после свайпа", null, 0, 2000, "мс", true, 1, null);
+        tog("cardCheck", "Проверять, что карточка сменилась", "Нужен снимок экрана (захват или Android 11+)");
+        num("cardTol", "Насколько должна измениться карточка", null, 1, 100, "", true, 1, null);
+        num("cardRetry", "Повторов свайпа, если карточка не сменилась", null, 0, 5, "раз", true, 1, null);
+
+        head("Места на экране");
+        go("Зона кликов", "Сейчас: " + zoneText("zone") + ". Сюда бот нажимает, кормя утку", new Runnable() { @Override public void run() { pickZone("zone", "Обведите область, куда нажимать при кормлении (по карточке утки)."); } });
+        go("Крестик окна «Duck ready»", "Сейчас: " + pointText("popupClose"), new Runnable() { @Override public void run() { pickPoint("popupClose", "Коснитесь крестика закрытия окна «Duck ready»."); } });
+
+        head("Реклама");
+        num("adsMax", "Сколько реклам за проход", "Проход кончается и раньше, если у карточки «Скоро»", 0, 500, "шт.", true, 1, "пока доступны");
+        num("adsRepeat", "Повторять проход каждые", "Для режима «Реклама»", 0, 1440, "мин", true, 1, "один раз");
+        num("adsGap", "Пауза после получения награды", null, 0, 10000, "мс", true, 1, null);
+        num("adsMaxWait", "Поиск рекламы: ждать не дольше", null, 10, 300, "с", true, 1, null);
+        num("adsPlayWait", "Настоящая реклама: закрыть крестиком через", null, 5, 300, "с", true, 1, null);
+        go("Запасной крестик рекламы", "Сейчас: " + pointText("adsX") + ". Нужен, если крестик не найден по надписи", new Runnable() { @Override public void run() { pickPoint("adsX", "Коснитесь крестика закрытия на экране рекламы. Сначала запустите рекламу в игре."); } });
+        go("Запасная кнопка «ЗАКРЫТЬ»", "Сейчас: " + pointText("adsCloseAt"), new Runnable() { @Override public void run() { pickPoint("adsCloseAt", "Коснитесь жёлтой кнопки «ЗАКРЫТЬ» на экране «Сейчас рекламы нет»."); } });
+        go("Проверить, что видит бот в рекламе", "Откройте «Задания» → «Реклама» — через 8 секунд бот покажет, что он видит", new Runnable() { @Override public void run() { testAds(); } });
+
+        head("Кормление + реклама по кругу");
+        tog("adsInAuto", "Смотреть рекламу в круге", "Перед кормлением бот забирает награды и возвращается на «Утки»");
+        num("adsAutoEvery", "Не чаще, чем раз в", null, 0, 1440, "мин", true, 1, "каждый круг");
+        num("autoFeedMin", "Максимум времени на проход кормления", null, 0, 600, "мин", true, 1, "до конца уток");
+        num("autoRest", "Отдых между кругами", null, 0, 1440, "мин", true, 1, "без отдыха");
+        num("autoRounds", "Сколько кругов", null, 0, 1000, "шт.", true, 1, "пока не остановите");
+        tog("autoRewind", "Перед кормлением возвращаться к первой утке", null);
+
+        head("Работа");
+        tog("guard", "Пауза, если игра не на экране", "Нужна выбранная игра на главном экране");
+        tog("guardResume", "Продолжать само, когда игра вернулась", null);
+        tog("recover", "Восстановление после сбоев", "Перезапуск при ошибке; пауза при блокировке экрана");
+        num("stopMinutes", "Остановиться через", null, 0, 1440, "мин", false, 1, "не останавливать");
+        tog("vibrate", "Вибрация при остановке", null);
+        tog("panelAlways", "Панель видна во всех приложениях", "Иначе — только в игре");
+        num("panelAlpha", "Прозрачность панели", "100% — непрозрачная", 0.3, 1, "%", false, 100, null);
+
+        head("Данные");
+        go("Экспорт настроек", "Отправить или скопировать в буфер", new Runnable() { @Override public void run() { exportCfg(); } });
+        go("Импорт настроек", "Из этого приложения или из резервной копии скрипта Duck Auto для AutoX.js", new Runnable() { @Override public void run() { importCfg(); } });
+        go("Сбросить все настройки", "Выбранная игра и счётчики сохранятся", new Runnable() { @Override public void run() { resetAll(); } });
+    }
+
+    // ---------- строки ----------
+    private void head(String t) {
+        section = Ui.card(this);
+        TextView h = Ui.text(this, t, 13, Ui.SUB, true);
+        h.setPadding(0, 0, 0, Ui.dp(this, 2));
+        section.addView(h);
+        col.addView(section);
+    }
+
+    private LinearLayout row(String title, String sub, String value, View right, View.OnClickListener l) {
+        if (section.getChildCount() > 1) section.addView(Ui.divider(this));
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.addView(Ui.text(this, title, 15.5f, Ui.TEXT, false));
+        if (value != null) left.addView(Ui.text(this, value, 14, Ui.BLUE, true));
+        if (sub != null) left.addView(Ui.text(this, sub, 12.5f, Ui.SUB, false));
+        r.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (right != null) r.addView(right);
+        if (l != null) r.setOnClickListener(l);
+        section.addView(r);
+        return r;
+    }
+
+    private void tog(final String key, String title, String sub) {
+        final Switch sw = new Switch(this);
+        sw.setChecked(cfg.b(key));
+        sw.setClickable(false);
+        row(title, sub, null, sw, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                cfg.set(key, Boolean.valueOf(!cfg.b(key)));
+                sw.setChecked(cfg.b(key));
+            }
+        });
+    }
+
+    /** scale: во сколько раз показываемое значение больше хранимого (для процентов — 100). zero — подпись для нуля. */
+    private void num(final String key, final String title, String sub, final double min, final double max,
+                     final String unit, final boolean integer, final double scale, final String zero) {
+        double v = cfg.d(key) * scale;
+        String shown = (zero != null && v == 0) ? zero : (integer ? String.valueOf(Math.round(v)) : Ui.trim(Math.round(v * 100) / 100.0)) + (unit.length() > 0 ? " " + unit : "");
+        final String hint = sub == null ? title : sub;
+        row(title, sub, shown, null, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                Ui.inputNumber(SettingsActivity.this, title, hint, cfg.d(key) * scale, min * scale, max * scale, integer, new Ui.NumberResult() {
+                    @Override public void done(double nv) {
+                        cfg.set(key, Double.valueOf(nv / scale));
+                        render();
+                    }
+                });
+            }
+        });
+    }
+
+    private void opt(final String key, String title, String sub, final String[] values, final String[] labels) {
+        String cur = cfg.s(key);
+        int idx = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) idx = i;
+        row(title, sub, labels[idx], null, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this).setItems(labels, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { cfg.set(key, values[which]); render(); }
+                }).show();
+            }
+        });
+    }
+
+    private void go(String title, String sub, final Runnable action) {
+        row(title, sub, null, Ui.text(this, "›", 22, Ui.SUB, false), new View.OnClickListener() {
+            @Override public void onClick(View v) { action.run(); }
+        });
+    }
+
+    // ---------- тексты ----------
+    private String zoneText(String key) {
+        Zone z = cfg.zone(key);
+        if (z == null) return "весь экран";
+        return Math.round(z.x1 * 100) + "–" + Math.round(z.x2 * 100) + "% × " + Math.round(z.y1 * 100) + "–" + Math.round(z.y2 * 100) + "%";
+    }
+
+    private String pointText(String key) {
+        ru.duckauto.core.Types.Pt p = cfg.pt(key);
+        return p == null ? "не задан" : Math.round(p.x * 100) + "% × " + Math.round(p.y * 100) + "%";
+    }
+
+    // ---------- выбор на экране ----------
+    private void pickZone(final String key, String hint) {
+        Engine e = Engine.get();
+        if (e == null) { Ui.info(this, "Служба выключена", "Включите службу «Duck Auto» на главном экране."); return; }
+        moveTaskToBack(true);
+        e.picker.pickZone(hint, new Picker.Result() {
+            @Override public void done(double[] v) {
+                if (v != null) cfg.setZone(key, v[0], v[1], v[2], v[3]);
+                comeBack(v != null);
+            }
+        });
+    }
+
+    private void pickPoint(final String key, String hint) {
+        Engine e = Engine.get();
+        if (e == null) { Ui.info(this, "Служба выключена", "Включите службу «Duck Auto» на главном экране."); return; }
+        moveTaskToBack(true);
+        e.picker.pickPoint(hint, new Picker.Result() {
+            @Override public void done(double[] v) {
+                if (v != null) cfg.setPt(key, v[0], v[1]);
+                comeBack(v != null);
+            }
+        });
+    }
+
+    private void comeBack(boolean saved) {
+        Engine e = Engine.get();
+        if (e == null) return;
+        e.dev.toast(saved ? "Сохранено" : "Отменено");
+        try {
+            Intent i = new Intent(e.svc, SettingsActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            e.svc.startActivity(i);
+        } catch (RuntimeException ex) { /* система не разрешила — пользователь вернётся сам */ }
+    }
+
+    private void readZoneMenu() {
+        new AlertDialog.Builder(this)
+            .setTitle("Зона чтения текста")
+            .setMessage("Бот ищет надписи карточки утки только в этой зоне. Обведите область, где видны уровень, редкость и цена кормления.")
+            .setPositiveButton("Выбрать на экране", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { pickZone("readZone", "Обведите область, где видны уровень, редкость и цена кормления."); }
+            })
+            .setNeutralButton("Весь экран", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { cfg.set("readZone", null); render(); }
+            })
+            .setNegativeButton("Отмена", null)
+            .show();
+    }
+
+    // ---------- проверки на живом экране ----------
+    private void delayed(final String intro, final java.util.concurrent.Callable<String> job) {
+        final Engine e = Engine.get();
+        if (e == null) { Ui.info(this, "Служба выключена", "Включите службу «Duck Auto» на главном экране."); return; }
+        Toast.makeText(this, intro + " Проверка через 8 секунд.", Toast.LENGTH_LONG).show();
+        moveTaskToBack(true);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Thread.sleep(8000);
+                    String s = job.call();
+                    e.dev.status(s);
+                    Logger.log("check", s.replace('\n', '|'));
+                } catch (Exception ex) {
+                    e.dev.status("Проверка не удалась: " + ex);
+                }
+            }
+        }, "duckauto-check").start();
+    }
+
+    private void testReader() {
+        final Engine e = Engine.get();
+        delayed("Откройте в игре экран кормления.", new java.util.concurrent.Callable<String>() {
+            @Override public String call() {
+                Reader r = e.bot.reader;
+                Reader.State s = r.analyze(r.items(), null);
+                if (!s.known()) return "🔍 Карточка не распознана.\nПроверьте, что открыта утка, и что служба спецвозможностей включена. Если задана зона чтения — она должна охватывать карточку.";
+                StringBuilder b = new StringBuilder("🔍 Вижу: ").append(r.describe(s));
+                if (s.price != null) b.append("\nЦена кормления: ").append(Ui.trim(s.price));
+                double lim = r.priceLimit(s);
+                b.append("\nПредел цены: ").append(lim > 0 ? Ui.trim(lim) : "нет");
+                b.append("\nКликов: ").append(r.clicksFor(s));
+                b.append("\nЧтение заняло ~").append(r.lastScanMs).append(" мс");
+                return b.toString();
+            }
+        });
+    }
+
+    private void testAds() {
+        final Engine e = Engine.get();
+        delayed("Откройте в игре «Задания» → «Реклама».", new java.util.concurrent.Callable<String>() {
+            @Override public String call() {
+                String full = Ads.explain(e.bot.ads.read());
+                StringBuilder b = new StringBuilder("🔍 Реклама:\n");
+                for (String line : full.split("\n")) if (line.contains("✔") || line.startsWith("Бот сделал бы") || line.startsWith("Надписей")) b.append(line).append('\n');
+                return b.toString().trim();
+            }
+        });
+    }
+
+    // ---------- таблицы ----------
+    private void table(String name) {
+        Intent i = new Intent(this, TableActivity.class);
+        i.putExtra(TableActivity.EXTRA_TABLE, name);
+        startActivity(i);
+    }
+
+    // ---------- данные ----------
+    private void exportCfg() {
+        String json = cfg.exportJson();
+        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Duck Auto", json));
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, json).putExtra(Intent.EXTRA_SUBJECT, "Настройки Duck Auto");
+        startActivity(Intent.createChooser(send, "Сохранить настройки"));
+        Toast.makeText(this, "Настройки скопированы в буфер", Toast.LENGTH_SHORT).show();
+    }
+
+    private void importCfg() {
+        final EditText e = new EditText(this);
+        e.setMinLines(6);
+        e.setGravity(Gravity.TOP);
+        e.setHint("Вставьте сюда текст настроек");
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                if (t != null && t.toString().trim().startsWith("{")) e.setText(t);
+            }
+        } catch (RuntimeException ex) { /* буфер недоступен */ }
+        new AlertDialog.Builder(this)
+            .setTitle("Импорт настроек")
+            .setMessage("Подойдёт текст из «Экспорт настроек» или резервная копия скрипта Duck Auto для AutoX.js.")
+            .setView(e)
+            .setPositiveButton("Импортировать", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    try {
+                        int n = cfg.importJson(e.getText().toString());
+                        Toast.makeText(SettingsActivity.this, n > 0 ? "Применено настроек: " + n : "Подходящих настроек не нашлось", Toast.LENGTH_LONG).show();
+                        render();
+                    } catch (RuntimeException ex) {
+                        Ui.info(SettingsActivity.this, "Не получилось", "Текст не похож на настройки: " + ex.getMessage());
+                    }
+                }
+            })
+            .setNegativeButton("Отмена", null)
+            .show();
+    }
+
+    private void resetAll() {
+        new AlertDialog.Builder(this)
+            .setTitle("Сбросить настройки?")
+            .setMessage("Все значения вернутся к исходным. Выбранная игра и счётчики останутся.")
+            .setPositiveButton("Сбросить", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { cfg.resetAllSettings(); render(); }
+            })
+            .setNegativeButton("Отмена", null)
+            .show();
+    }
+}

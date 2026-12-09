@@ -1,0 +1,351 @@
+package ru.duckauto.core;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import ru.duckauto.core.Types.Pt;
+import ru.duckauto.core.Types.Zone;
+
+/**
+ * Единый конфиг. Имена ключей те же, что в скрипте Duck Auto для AutoX.js, поэтому настройки
+ * из резервной копии скрипта импортируются как есть (importJson берёт только известные ключи).
+ */
+public final class Cfg {
+    public interface Store {
+        String load();
+        void save(String json);
+    }
+
+    /** Редкости в порядке отображения; "?" — редкость не распознана. */
+    public static final String[] RARITIES = {"COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "?"};
+
+    private final Map<String, Object> m = new LinkedHashMap<>();
+    private final Store store;
+
+    public Cfg(Store store) {
+        this.store = store;
+        m.putAll(defaults());
+        String raw = null;
+        try { raw = store == null ? null : store.load(); } catch (RuntimeException e) { /* пустой конфиг */ }
+        if (raw != null && raw.length() > 1) {
+            try { merge(Json.parseObject(raw), false); } catch (RuntimeException e) { /* битый файл — остаются значения по умолчанию */ }
+        }
+    }
+
+    // ---------- чтение ----------
+    public synchronized Object get(String k) { return m.get(k); }
+    public synchronized boolean has(String k) { return m.containsKey(k); }
+
+    public synchronized int i(String k) {
+        Object v = m.get(k);
+        return v instanceof Number ? (int) Math.round(((Number) v).doubleValue()) : 0;
+    }
+    public synchronized long l(String k) {
+        Object v = m.get(k);
+        return v instanceof Number ? Math.round(((Number) v).doubleValue()) : 0L;
+    }
+    public synchronized double d(String k) {
+        Object v = m.get(k);
+        return v instanceof Number ? ((Number) v).doubleValue() : 0.0;
+    }
+    public synchronized boolean b(String k) {
+        Object v = m.get(k);
+        return v instanceof Boolean && (Boolean) v;
+    }
+    public synchronized String s(String k) {
+        Object v = m.get(k);
+        return v instanceof String ? (String) v : null;
+    }
+
+    /** Точка {x, y} (доли экрана) или null. */
+    @SuppressWarnings("unchecked")
+    public synchronized Pt pt(String k) {
+        Object v = m.get(k);
+        if (!(v instanceof Map)) return null;
+        Map<String, Object> o = (Map<String, Object>) v;
+        if (!(o.get("x") instanceof Number) || !(o.get("y") instanceof Number)) return null;
+        return new Pt(((Number) o.get("x")).doubleValue(), ((Number) o.get("y")).doubleValue());
+    }
+
+    /** Зона {x1, y1, x2, y2} (доли экрана) или null. */
+    @SuppressWarnings("unchecked")
+    public synchronized Zone zone(String k) {
+        Object v = m.get(k);
+        if (!(v instanceof Map)) return null;
+        Map<String, Object> o = (Map<String, Object>) v;
+        String[] ks = {"x1", "y1", "x2", "y2"};
+        double[] a = new double[4];
+        for (int i = 0; i < 4; i++) {
+            if (!(o.get(ks[i]) instanceof Number)) return null;
+            a[i] = ((Number) o.get(ks[i])).doubleValue();
+        }
+        if (a[2] - a[0] <= 0 || a[3] - a[1] <= 0) return null;
+        return new Zone(a[0], a[1], a[2], a[3]);
+    }
+
+    /** Список строк (например, путь нажатий) — не используется в этой версии, оставлено для расширений. */
+    @SuppressWarnings("unchecked")
+    public synchronized List<Object> list(String k) {
+        Object v = m.get(k);
+        return v instanceof List ? new ArrayList<Object>((List<Object>) v) : new ArrayList<Object>();
+    }
+
+    // ---------- таблицы «редкость → уровень → число» (клики, предельные цены) ----------
+    /**
+     * Значение таблицы для редкости и уровня. Порядок как в скрипте: строка редкости (или "?"),
+     * в ней — уровень, иначе "default", иначе fallback.
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized double tableValue(String table, String rarity, Integer level, double fallback) {
+        Object t = m.get(table);
+        if (!(t instanceof Map)) return fallback;
+        Map<String, Object> rows = (Map<String, Object>) t;
+        Object row = rows.get(rarity == null ? "?" : rarity);
+        if (!(row instanceof Map)) row = rows.get("?");
+        if (!(row instanceof Map)) return fallback;
+        Map<String, Object> r = (Map<String, Object>) row;
+        Object v = level == null ? null : r.get(String.valueOf(level));
+        if (!(v instanceof Number)) v = r.get("default");
+        return v instanceof Number ? ((Number) v).doubleValue() : fallback;
+    }
+
+    /** Ключи строки таблицы в порядке: уровни по возрастанию, затем "default". */
+    @SuppressWarnings("unchecked")
+    public synchronized List<String> tableLevels(String table, String rarity) {
+        List<String> out = new ArrayList<>();
+        Object t = m.get(table);
+        if (!(t instanceof Map)) return out;
+        Object row = ((Map<String, Object>) t).get(rarity);
+        if (!(row instanceof Map)) return out;
+        List<Integer> nums = new ArrayList<>();
+        for (String k : ((Map<String, Object>) row).keySet()) {
+            try { nums.add(Integer.valueOf(k)); } catch (NumberFormatException e) { /* "default" */ }
+        }
+        java.util.Collections.sort(nums);
+        for (Integer n : nums) out.add(String.valueOf(n));
+        out.add("default");
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    public synchronized void setTable(String table, String rarity, String levelKey, double v) {
+        Object t = m.get(table);
+        if (!(t instanceof Map)) { t = new LinkedHashMap<String, Object>(); m.put(table, t); }
+        Map<String, Object> rows = (Map<String, Object>) t;
+        Object row = rows.get(rarity);
+        if (!(row instanceof Map)) { row = new LinkedHashMap<String, Object>(); rows.put(rarity, row); }
+        ((Map<String, Object>) row).put(levelKey, Double.valueOf(v));
+        save();
+    }
+
+    @SuppressWarnings("unchecked")
+    public synchronized void removeTableLevel(String table, String rarity, String levelKey) {
+        Object t = m.get(table);
+        if (!(t instanceof Map)) return;
+        Object row = ((Map<String, Object>) t).get(rarity);
+        if (row instanceof Map && !"default".equals(levelKey)) ((Map<String, Object>) row).remove(levelKey);
+        save();
+    }
+
+    // ---------- запись ----------
+    public synchronized void set(String k, Object v) {
+        m.put(k, v);
+        save();
+    }
+
+    public synchronized void setPt(String k, double x, double y) {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("x", Double.valueOf(round3(x)));
+        o.put("y", Double.valueOf(round3(y)));
+        set(k, o);
+    }
+
+    public synchronized void setZone(String k, double x1, double y1, double x2, double y2) {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("x1", Double.valueOf(round3(Math.min(x1, x2))));
+        o.put("y1", Double.valueOf(round3(Math.min(y1, y2))));
+        o.put("x2", Double.valueOf(round3(Math.max(x1, x2))));
+        o.put("y2", Double.valueOf(round3(Math.max(y1, y2))));
+        set(k, o);
+    }
+
+    private static double round3(double v) { return Math.round(v * 1000.0) / 1000.0; }
+
+    public synchronized void add(String k, double delta) { set(k, Double.valueOf(d(k) + delta)); }
+
+    public synchronized void save() {
+        if (store == null) return;
+        try { store.save(Json.stringify(m)); } catch (RuntimeException e) { /* не критично */ }
+    }
+
+    /** Вернуть значения по умолчанию для перечисленных ключей. */
+    public synchronized void reset(String... keys) {
+        Map<String, Object> d = defaults();
+        for (String k : keys) if (d.containsKey(k)) m.put(k, d.get(k));
+        save();
+    }
+
+    public synchronized void resetAllSettings() {
+        Map<String, Object> keep = new LinkedHashMap<>();
+        for (String k : new String[]{"gamePkg", "gameName", "totalClicks", "totalAds", "onboarded"}) keep.put(k, m.get(k));
+        m.clear();
+        m.putAll(defaults());
+        m.putAll(keep);
+        save();
+    }
+
+    // ---------- импорт / экспорт ----------
+    public synchronized String exportJson() { return Json.pretty(m); }
+
+    /**
+     * Импорт настроек: принимает конфиг этого приложения, а также резервную копию скрипта
+     * (объект с полем "cfg"). Берутся только известные ключи подходящего типа.
+     * @return сколько ключей применено
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized int importJson(String json) {
+        Map<String, Object> src = Json.parseObject(json);
+        if (src.get("cfg") instanceof Map) src = (Map<String, Object>) src.get("cfg");
+        int n = merge(src, true);
+        save();
+        return n;
+    }
+
+    private int merge(Map<String, Object> src, boolean strict) {
+        Map<String, Object> def = defaults();
+        int n = 0;
+        for (Map.Entry<String, Object> e : src.entrySet()) {
+            Object dv = def.get(e.getKey());
+            if (!def.containsKey(e.getKey())) continue;
+            Object v = e.getValue();
+            if (!compatible(dv, v)) continue;
+            if (dv instanceof Map && v instanceof Map && isTable(e.getKey())) {
+                m.put(e.getKey(), v);
+            } else m.put(e.getKey(), v);
+            n++;
+        }
+        return n;
+    }
+
+    private static boolean isTable(String k) { return "clicks".equals(k) || "maxPrice".equals(k); }
+
+    /** Подходит ли значение по типу к значению по умолчанию (null по умолчанию — подходит всё). */
+    private static boolean compatible(Object def, Object v) {
+        if (def == null) return v == null || v instanceof Map || v instanceof String || v instanceof Number || v instanceof Boolean;
+        if (v == null) return false;
+        if (def instanceof Number) return v instanceof Number;
+        if (def instanceof Boolean) return v instanceof Boolean;
+        if (def instanceof String) return v instanceof String;
+        if (def instanceof Map) return v instanceof Map;
+        if (def instanceof List) return v instanceof List;
+        return false;
+    }
+
+    // ---------- значения по умолчанию ----------
+    private static Map<String, Object> row(Object... kv) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) r.put((String) kv[i], Double.valueOf(((Number) kv[i + 1]).doubleValue()));
+        return r;
+    }
+
+    private static Map<String, Object> pt(double x, double y) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("x", Double.valueOf(x));
+        r.put("y", Double.valueOf(y));
+        return r;
+    }
+
+    public static Map<String, Object> defaults() {
+        Map<String, Object> d = new LinkedHashMap<>();
+        // ----- общие -----
+        d.put("mode", "feed");            // режим по умолчанию: feed | ads | combo
+        d.put("panelX", -1.0); d.put("panelY", -1.0);
+        d.put("panelMini", false);
+        d.put("panelAlways", false);      // панель видна не только в игре
+        d.put("panelScale", 1.0);
+        d.put("panelAlpha", 1.0);
+        d.put("vibrate", true);           // вибрация при остановке и автопаузе
+        d.put("winClose", true);          // закрывать окна наград
+        d.put("gamePkg", null);           // игра, с которой работаем
+        d.put("gameName", null);
+        d.put("askApp", true);
+        d.put("guard", false);            // пауза, если игра не на переднем плане
+        d.put("guardResume", true);       // сама продолжать, когда игра вернулась
+        d.put("recover", true);           // восстановление после сбоев, пауза при блокировке экрана
+        d.put("stopMinutes", 0.0);        // стоп через M минут (0 — выкл.)
+        d.put("totalClicks", 0.0);
+        d.put("totalAds", 0.0);
+        d.put("onboarded", false);
+        // ----- чтение текста -----
+        d.put("readZone", null);          // доли экрана {x1,y1,x2,y2}; null — весь экран
+        d.put("readGameOnly", true);      // искать надписи только в окне игры
+        // ----- реклама -----
+        d.put("adsMax", 0.0);             // сколько наград за проход (0 — пока доступны)
+        d.put("adsRepeat", 0.0);          // режим «Реклама»: повтор каждые N минут (0 — один раз)
+        d.put("adsGap", 600.0);           // пауза после награды, мс
+        d.put("adsMaxWait", 60.0);        // сколько секунд ждать «Ищем рекламу…»
+        d.put("adsPlayWait", 35.0);       // через сколько секунд закрывать настоящую рекламу крестиком
+        d.put("adsInAuto", true);         // в режиме «Кормление + реклама» смотреть рекламу
+        d.put("adsAutoEvery", 30.0);      // не чаще раза в N минут (0 — каждый круг)
+        d.put("adsX", pt(0.91, 0.137));        // запасные координаты крестика рекламы
+        d.put("adsCloseAt", pt(0.5, 0.68));    // запасные координаты кнопки «ЗАКРЫТЬ»
+        // ----- кормление + реклама по кругу -----
+        d.put("autoFeedMin", 0.0);        // максимум минут на один проход кормления (0 — до конца уток)
+        d.put("autoRest", 0.0);           // отдых между кругами, минут
+        d.put("autoRounds", 0.0);         // сколько кругов (0 — пока не остановите)
+        d.put("autoRewind", true);        // перед кормлением возвращаться к первой утке
+        // ----- кормление -----
+        Map<String, Object> clicks = new LinkedHashMap<>();
+        clicks.put("COMMON", row("1", 100, "2", 200, "3", 150, "4", 134, "5", 125, "default", 125));
+        clicks.put("UNCOMMON", row("1", 150, "2", 100, "3", 90, "4", 100, "5", 94, "default", 94));
+        clicks.put("RARE", row("1", 100, "2", 100, "3", 86, "4", 89, "5", 91, "default", 91));
+        clicks.put("EPIC", row("default", 100));
+        clicks.put("LEGENDARY", row("default", 100));
+        clicks.put("MYTHIC", row("default", 100));
+        clicks.put("?", row("default", 0));
+        d.put("clicks", clicks);
+        Map<String, Object> price = new LinkedHashMap<>();
+        price.put("COMMON", row("1", 10, "2", 200, "3", 240, "4", 220, "5", 210, "default", 0));
+        price.put("UNCOMMON", row("1", 300, "2", 100, "3", 105, "4", 200, "5", 240, "default", 0));
+        price.put("RARE", row("1", 150, "2", 200, "3", 180, "4", 300, "5", 525, "default", 0));
+        price.put("EPIC", row("default", 0));
+        price.put("LEGENDARY", row("default", 0));
+        price.put("MYTHIC", row("default", 0));
+        price.put("?", row("default", 0));
+        d.put("maxPrice", price);
+        d.put("priceCheck", true);        // проверять цену кормления перед кликами
+        d.put("priceWait", 500.0);        // сколько ждать цену после распознавания уровня, мс
+        d.put("priceUnknownSkip", false); // цена не прочиталась: false — кормить, true — пропускать утку
+        d.put("recheck", true);           // после первых кликов один раз перечитать цену
+        d.put("recheckAfter", 5.0);       // после скольких кликов проверить цену
+        d.put("recheckPause", 400.0);     // пауза перед повторной проверкой, мс
+        d.put("xlMul", 1.0);              // множитель кликов для XL
+        d.put("pause", 20.0);             // пауза между кликами, мс
+        d.put("pressMs", 1.0);            // длительность одного нажатия, мс
+        d.put("jitter", 0.0);             // случайная добавка к паузе 0…N мс
+        d.put("cardCheck", true);         // проверять, что после свайпа карточка сменилась (нужен захват экрана)
+        d.put("cardTol", 12.0);           // насколько карточка должна измениться
+        d.put("cardRetry", 1.0);          // сколько раз повторить свайп, если карточка не сменилась
+        d.put("busyClicks", 1.0);         // кликов, если утка «занята с другой уткой»
+        d.put("popupWatch", true);        // следить за окнами в фоне во время кликов
+        d.put("breedWatch", true);        // прекращать клики, если утка стала «готова к разведению»
+        d.put("batch", 10.0);             // кликов в одном жесте
+        d.put("postClickWait", 250.0);    // сколько ждать окно «Duck ready» после кликов, мс
+        d.put("scanTimeout", 1500.0);     // предел времени распознавания утки, мс
+        d.put("settleMin", 200.0);        // минимальная пауза после свайпа, мс
+        d.put("showTiming", true);        // показывать время распознавания в статусе
+        Map<String, Object> zone = new LinkedHashMap<>();
+        zone.put("x1", 0.30); zone.put("x2", 0.70); zone.put("y1", 0.34); zone.put("y2", 0.55);
+        d.put("zone", zone);              // зона кликов (доли экрана)
+        d.put("popupClose", pt(0.923, 0.19));   // крестик окна «Duck ready»
+        d.put("swipeDir", "rl");          // rl — палец справа налево, lr — наоборот
+        d.put("swipeY", 0.45);
+        d.put("swipeDur", 300.0);
+        d.put("afterSwipe", 1300.0);      // максимум ожидания после свайпа, мс
+        d.put("maxDucks", 100.0);         // защита от бесконечного цикла
+        d.put("unknownStop", 3.0);        // стоп, если столько уток подряд не распознано
+        return d;
+    }
+}
