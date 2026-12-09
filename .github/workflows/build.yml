@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # нужно, чтобы выложить APK в раздел Releases
     steps:
       - uses: actions/checkout@v4
 
@@ -34,3 +36,16 @@ jobs:
           name: DuckAuto-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Выложить APK в Releases
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk DuckAuto.apk
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest DuckAuto.apk \
+            --target "$GITHUB_SHA" \
+            --title "Duck Auto — последняя сборка" \
+            --notes "Сборка из коммита ${GITHUB_SHA::7}. Это отладочный APK: скачайте DuckAuto.apk на телефон и установите. Подробности — в README."
