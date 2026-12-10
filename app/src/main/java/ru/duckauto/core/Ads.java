@@ -12,8 +12,8 @@ import ru.duckauto.core.Types.Size;
 /**
  * Реклама: «Задания» → «Реклама». В игре внизу вкладка «ЗАДАНИЯ», в ней подвкладка «Реклама» с карточками наград.
  * У активной карточки кнопка «СМОТРЕТЬ» → экран «Ищем рекламу… N» → «Сейчас рекламы нет — награда всё равно
- * засчитана!» с жёлтой кнопкой «ЗАКРЫТЬ» (или настоящая реклама со своим крестиком) → снова вкладка, где у карточки
- * кнопка «ЗАБРАТЬ». После «ЗАБРАТЬ» активной становится следующая карточка; у карточки «СКОРО» реклама пока недоступна.
+ * засчитана!» с жёлтой кнопкой «ЗАКРЫТЬ» (или настоящая реклама: её не закрываем, ждём конца) → снова вкладка, где у
+ * карточки кнопка «ЗАБРАТЬ». После «ЗАБРАТЬ» активной становится следующая карточка; у карточки «СКОРО» реклама пока недоступна.
  * Все кнопки находятся по тексту, поэтому разные экраны и размеры не мешают.
  * Верхнюю левую кнопку «Закрыть» (это Telegram, она закрывает всю игру) бот не нажимает никогда.
  */
@@ -166,6 +166,11 @@ public final class Ads {
         final Bot.Stats stt = bot.stats;
         final int got0 = stt.adsClaimed;
         final long maxWait = Math.max(10, cfg.i("adsMaxWait")) * 1000L, playWait = Math.max(5, cfg.i("adsPlayWait")) * 1000L;
+        // Настоящую рекламу по умолчанию не закрываем: ждём, пока она закончится сама, и забираем награду в окне игры
+        final boolean closeReal = cfg.b("adsCloseReal");
+        final long endWait = Math.max(10, cfg.i("adsEndWait")) * 1000L;
+        final long waitCap = closeReal ? playWait : endWait;
+        long adSince = 0;   // когда впервые увидели идущую рекламу
         last = null;
         stt.adsPasses++;
         say(pre, "открываю вкладку «Реклама»…", got0);
@@ -182,14 +187,16 @@ public final class Ads {
             if (why != null) { bot.autoStop(why); break; }
             int max = cfg.i("adsMax");
             if (max > 0 && stt.adsClaimed - got0 >= max) return done(true, "забрано, сколько просили (" + max + ")", got0);
-            if (dev.now() - progress > maxWait + playWait + 30000)
-                return done(false, "реклама зависла — нет движения больше " + Math.round((maxWait + playWait) / 1000.0 + 30) + " с", got0);
+            if (dev.now() - progress > maxWait + waitCap + 30000)
+                return done(false, "реклама зависла — нет движения больше " + Math.round((maxWait + waitCap) / 1000.0 + 30) + " с", got0);
             long now = dev.now();
             View st = read();
             Size s = dev.size();
 
-            // 1. Экран «Сейчас рекламы нет…» (или кнопка «ЗАКРЫТЬ» посреди рекламы) — закрываем
-            if (st.noAds || (st.close != null && "playing".equals(stage))) {
+            // 1. Экран игры «Сейчас рекламы нет…» — его закрываем кнопкой «ЗАКРЫТЬ».
+            //    Кнопку «ЗАКРЫТЬ» посреди настоящей рекламы трогаем, только если включено закрытие рекламы
+            if (st.noAds || (closeReal && st.close != null && "playing".equals(stage))) {
+                adSince = 0;
                 if (!st.noAds) stt.adsReal++;
                 if (++closeTries > 5) return done(false, "не удаётся закрыть экран рекламы", got0);
                 say(pre, st.noAds ? "рекламы нет — награда засчитана, закрываю" : "закрываю рекламу", got0);
@@ -209,10 +216,14 @@ public final class Ads {
             // 2. Идёт поиск рекламы
             if (st.search) {
                 sawOverlay = true;
+                adSince = 0;
                 if (!"playing".equals(stage)) { stage = "playing"; stageT = now; }
                 say(pre, "ищу рекламу…" + (st.secs != null ? " " + st.secs : ""), got0);
                 progress = now;
-                if (now - stageT > maxWait && now - lastX > 5000) { lastX = now; closeAd(); stt.adsReal++; }
+                if (now - stageT > maxWait) {
+                    if (!closeReal) return done(false, "реклама не нашлась за " + Math.round(maxWait / 1000.0) + " с — проверьте игру", got0);
+                    if (now - lastX > 5000) { lastX = now; closeAd(); stt.adsReal++; }
+                }
                 bot.sleep(400);
                 continue;
             }
@@ -228,7 +239,7 @@ public final class Ads {
                     if (++claimTries >= 3) return done(false, "кнопка «ЗАБРАТЬ» не срабатывает", got0);
                     continue;
                 }
-                claimTries = 0; idle = 0; watchTries = 0;
+                claimTries = 0; idle = 0; watchTries = 0; adSince = 0;
                 stt.adsClaimed++;
                 stage = "page"; progress = dev.now();
                 say(pre, "награда получена", got0);
@@ -241,21 +252,21 @@ public final class Ads {
                 if ("playing".equals(stage)) {
                     // реклама уже запущена; если экран рекламы так и не появился — нажатие промахнулось, повторяем
                     boolean retry = !sawOverlay && now - stageT > 6000;
-                    if (!retry) { if (now - stageT > playWait + maxWait) stage = "page"; bot.sleep(300); continue; }
+                    if (!retry) { if (now - stageT > waitCap + maxWait) stage = "page"; bot.sleep(300); continue; }
                 }
                 if (++watchTries > 4) return done(false, "кнопка «СМОТРЕТЬ» не открывает рекламу", got0);
                 int k = stt.adsClaimed - got0;
                 say(pre, "нажимаю «Смотреть»" + (k > 0 ? " (№" + (k + 1) + ")" : ""), got0);
                 tap(st.watch);
                 stt.adsWatched++;
-                stage = "playing"; stageT = dev.now(); sawOverlay = false; progress = dev.now(); idle = 0;
+                stage = "playing"; stageT = dev.now(); sawOverlay = false; progress = dev.now(); idle = 0; adSince = 0;
                 bot.sleep(1200);
                 continue;
             }
 
             // 5. Страница рекламы без кнопок
             if (st.page) {
-                if ("playing".equals(stage)) { bot.sleep(300); if (now - stageT > playWait + maxWait) stage = "page"; continue; }
+                if ("playing".equals(stage)) { bot.sleep(300); if (now - stageT > waitCap + maxWait) stage = "page"; continue; }
                 if (st.soon > 0) return done(true, "доступная реклама закончилась — у следующей награды «Скоро»", got0);
                 if (++idle >= 5) return done(true, "кнопок «Смотреть» и «Забрать» больше нет", got0);
                 bot.sleep(400);
@@ -264,11 +275,22 @@ public final class Ads {
 
             // 6. Ничего не узнаём: настоящая реклама, загрузка или другой экран
             if ("playing".equals(stage)) {
+                if (adSince == 0) { adSince = now; stt.adsReal++; }
+                if (!closeReal) {
+                    // Ничего не нажимаем: реклама закончится сама, награда появится в окне игры («ЗАБРАТЬ»)
+                    long left = Math.max(0, Math.round((adSince + endWait - now) / 1000.0));
+                    say(pre, "идёт реклама — жду её конца, закрывать не нужно (не дольше " + left + " с)", got0);
+                    progress = now;
+                    if (now - adSince > endWait)
+                        return done(false, "реклама не закончилась за " + Math.round(endWait / 1000.0) + " с — закройте её вручную", got0);
+                    bot.sleep(500);
+                    continue;
+                }
                 long left = Math.max(0, Math.round((stageT + playWait - now) / 1000.0));
                 say(pre, "идёт реклама" + (left > 0 ? " — жду её окончания, до закрытия крестиком ещё " + left + " с" : " — закрываю крестиком"), got0);
                 progress = Math.max(progress, now - maxWait);   // идущая реклама — не зависание, но и не бесконечно
                 if (now - stageT > playWait && now - lastX > 5000) {
-                    lastX = now; stt.adsReal++;
+                    lastX = now;
                     String how = closeAd();
                     bot.say(pre + "📺 Закрываю рекламу крестиком (" + how + ")");
                     if (++closeTries > 6) return done(false, "не удалось закрыть рекламу — закройте её вручную", got0);

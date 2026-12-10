@@ -68,6 +68,8 @@ public class SimDevice implements Device {
     public List<String> adModes = new ArrayList<>();   // "noads" | "real" по очереди
     private int adIdx;
     public long searchMs = 3000, realMs = 8000, realMinMs = 6000;
+    public boolean realAutoEnd = true;  // настоящая реклама заканчивается сама и награда ждёт в игре
+    public int xTaps;                   // сколько раз нажали крестик настоящей рекламы
     private long sceneUntil, realStart;
     public boolean telegramClosed;     // нажали верхнюю левую «Закрыть» Telegram — это ошибка бота
 
@@ -131,6 +133,9 @@ public class SimDevice implements Device {
             String m = adModes.isEmpty() ? "noads" : adModes.get(adIdx++ % adModes.size());
             if (m.equals("real")) { scene = Scene.REAL; realStart = t; events.add("scene:REAL"); }
             else { scene = Scene.NOADS; events.add("scene:NOADS"); }
+        }
+        if (scene == Scene.REAL && realAutoEnd && t - realStart >= realMs) {
+            scene = Scene.TASKS; adsReady = true; events.add("scene:TASKS");
         }
     }
 
@@ -231,7 +236,11 @@ public class SimDevice implements Device {
                 if (near(x, y, 0.5, 0.68)) { scene = Scene.TASKS; adsReady = true; events.add("scene:TASKS"); }
                 break;
             case REAL:
-                if (near(x, y, 0.91, 0.137) && t - realStart >= realMinMs) { scene = Scene.TASKS; adsReady = true; events.add("scene:TASKS"); }
+                if (near(x, y, 0.91, 0.137)) {
+                    xTaps++;
+                    if (realAutoEnd) { scene = Scene.TASKS; adsReady = false; events.add("ad-aborted"); }   // закрыли раньше конца — награды нет
+                    else if (t - realStart >= realMinMs) { scene = Scene.TASKS; adsReady = true; events.add("scene:TASKS"); }
+                }
                 break;
             default:
         }

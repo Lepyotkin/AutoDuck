@@ -244,20 +244,47 @@ public class CoreTests {
     }
 
     static void ads() {
+        // настоящая реклама: бот её не трогает, ждёт конца и забирает награду
         SimDevice sim = new SimDevice();
         sim.adModes.add("noads"); sim.adModes.add("noads"); sim.adModes.add("real");
         Cfg c = cfg();
-        c.set("adsPlayWait", 5.0);
         Bot b = bot(sim, c);
         b.runSync(Bot.ADS);
         eq(3, sim.adsClaimed, "наград забрано");
         eq(3, b.stats.adsClaimed, "в счётчике");
         eq(2, b.stats.adsNoAds, "«рекламы нет»");
-        check(b.stats.adsReal >= 1, "настоящая реклама закрыта крестиком");
+        eq(1, b.stats.adsReal, "настоящая реклама посчитана один раз");
+        eq(0, sim.xTaps, "крестик настоящей рекламы не нажимали");
+        check(!sim.events.contains("ad-aborted"), "рекламу не обрывали");
         check(b.lastEnd().contains("Скоро"), "причина: " + b.lastEnd());
         check(!sim.telegramClosed, "верхняя «Закрыть» Telegram не нажата");
         eq("TASKS", sim.scene.name(), "остались на вкладке заданий");
         eq(3, (int) c.d("totalAds"), "общий счётчик реклам");
+        check(b.stats.adsWatched == 3, "«Смотреть» нажато ровно 3 раза (во время рекламы повторов нет): " + b.stats.adsWatched);
+
+        // длинная реклама дольше ожидания: не закрываем, сообщаем
+        sim = new SimDevice();
+        sim.adModes.add("real");
+        sim.realMs = 60_000;
+        c = cfg();
+        c.set("adsEndWait", 10.0);
+        b = bot(sim, c);
+        b.runSync(Bot.ADS);
+        eq(0, sim.xTaps, "и тут крестик не нажимали");
+        eq(0, sim.adsClaimed, "награды нет");
+        check(b.lastEnd().contains("не закончилась"), "причина: " + b.lastEnd());
+
+        // закрытие настоящей рекламы можно включить (старое поведение)
+        sim = new SimDevice();
+        sim.adModes.add("noads"); sim.adModes.add("noads"); sim.adModes.add("real");
+        sim.realAutoEnd = false;
+        c = cfg();
+        c.set("adsCloseReal", true);
+        c.set("adsPlayWait", 5.0);
+        b = bot(sim, c);
+        b.runSync(Bot.ADS);
+        eq(3, sim.adsClaimed, "с закрытием: наград забрано");
+        check(sim.xTaps >= 1, "с закрытием: крестик нажат");
 
         // лимит наград за проход
         sim = new SimDevice();
