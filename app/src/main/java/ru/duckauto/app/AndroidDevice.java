@@ -30,6 +30,7 @@ import java.util.regex.Pattern;
 
 import ru.duckauto.core.Cfg;
 import ru.duckauto.core.Device;
+import ru.duckauto.core.Frame;
 import ru.duckauto.core.Types.Item;
 import ru.duckauto.core.Types.Size;
 import ru.duckauto.core.Types.Stopped;
@@ -45,7 +46,7 @@ final class AndroidDevice implements Device {
     private final Executor mainExec = new Executor() {
         @Override public void execute(Runnable r) { main.post(r); }
     };
-    private long lastShot;
+    private long lastShot, shotSeq;
 
     AndroidDevice(DuckService svc, Cfg cfg) {
         this.svc = svc;
@@ -220,6 +221,55 @@ final class AndroidDevice implements Device {
         }
     }
 
+    /** Добавляет перетаскивание в жест, начиная с startMs: палец стоит holdMs, затем за moveMs идёт в конец. Возвращает момент окончания. */
+    private long addDrag(GestureDescription.Builder b, int x1, int y1, int x2, int y2, long startMs, int holdMs, int moveMs) {
+        int mv = Math.max(10, moveMs), hold = Math.max(0, holdMs);
+        Path move = new Path();
+        move.moveTo(x1, y1);
+        move.lineTo(x2, y2);
+        if (hold > 0 && Build.VERSION.SDK_INT >= 26) {
+            // удержание и перенос — две части одного касания: палец не отрывается
+            GestureDescription.StrokeDescription s1 = new GestureDescription.StrokeDescription(point(x1, y1), startMs, hold, true);
+            GestureDescription.StrokeDescription s2 = s1.continueStroke(move, startMs + hold, mv, false);
+            b.addStroke(s1);
+            b.addStroke(s2);
+        } else {
+            b.addStroke(new GestureDescription.StrokeDescription(move, startMs, hold + mv));
+        }
+        return startMs + hold + mv;
+    }
+
+    @Override public void drag(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
+        try {
+            GestureDescription.Builder b = new GestureDescription.Builder();
+            long end = addDrag(b, x1, y1, x2, y2, 0, holdMs, moveMs);
+            if (!dispatch(b.build(), end)) Logger.log("gesture", "перетаскивание отклонено системой");
+        } catch (IllegalArgumentException e) {
+            Logger.log("gesture", "перетаскивание: " + e);
+        }
+    }
+
+    @Override public boolean dragBatch(int[][] segs, int holdMs, int moveMs, int gapMs) {
+        int per = Math.max(1, GestureDescription.getMaxStrokeCount() / 2);   // у перетаскивания до двух частей
+        try {
+            for (int from = 0; from < segs.length; from += per) {
+                GestureDescription.Builder b = new GestureDescription.Builder();
+                long t = 0;
+                int to = Math.min(segs.length, from + per);
+                for (int i = from; i < to; i++) {
+                    t = addDrag(b, segs[i][0], segs[i][1], segs[i][2], segs[i][3], t, holdMs, moveMs);
+                    if (i + 1 < to) t += Math.max(0, gapMs);
+                }
+                if (!dispatch(b.build(), t)) return false;
+                if (to < segs.length && gapMs > 0) sleep(gapMs);
+            }
+            return true;
+        } catch (IllegalArgumentException e) {
+            Logger.log("gesture", "пачка перетаскиваний: " + e);
+            return false;
+        }
+    }
+
     // ---------- снимок ----------
     @Override public int[] cardPrint(double x1, double y1, double x2, double y2) {
         int[] p = Capture.print(x1, y1, x2, y2);
@@ -228,8 +278,9 @@ final class AndroidDevice implements Device {
         return null;
     }
 
-    /** Запасной путь без MediaProjection: снимок средствами службы (Android 11+, не чаще раза в треть секунды). */
-    private int[] shotPrint(double x1, double y1, double x2, double y2) {
+    /** Снимок экрана средствами службы (Android 11+, не чаще раза в треть секунды). null — не вышло. */
+    private Bitmap takeShot() {
+        if (Build.VERSION.SDK_INT < 30) return null;
         for (int attempt = 0; attempt < 3; attempt++) {
             long wait = 360 - (now() - lastShot);
             if (wait > 0) sleep(wait);
@@ -257,22 +308,7 @@ final class AndroidDevice implements Device {
                 return null;
             }
             Bitmap bmp = (Bitmap) res[0];
-            if (bmp != null) {
-                int[] out = new int[300];
-                int k = 0;
-                for (int gy = 0; gy < 10; gy++) {
-                    for (int gx = 0; gx < 10; gx++) {
-                        int x = (int) Math.floor(bmp.getWidth() * (x1 + (x2 - x1) * (gx + 0.5) / 10));
-                        int y = (int) Math.floor(bmp.getHeight() * (y1 + (y2 - y1) * (gy + 0.5) / 10));
-                        int c = bmp.getPixel(Math.max(0, Math.min(bmp.getWidth() - 1, x)), Math.max(0, Math.min(bmp.getHeight() - 1, y)));
-                        out[k++] = (c >> 16) & 0xFF;
-                        out[k++] = (c >> 8) & 0xFF;
-                        out[k++] = c & 0xFF;
-                    }
-                }
-                bmp.recycle();
-                return out;
-            }
+            if (bmp != null) return bmp;
             Object code = res[1];
             if (code instanceof Integer && ((Integer) code) == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) {
                 sleep(400);
@@ -281,6 +317,46 @@ final class AndroidDevice implements Device {
             return null;
         }
         return null;
+    }
+
+    private int[] shotPrint(double x1, double y1, double x2, double y2) {
+        Bitmap bmp = takeShot();
+        if (bmp == null) return null;
+        int[] out = new int[300];
+        int k = 0;
+        for (int gy = 0; gy < 10; gy++) {
+            for (int gx = 0; gx < 10; gx++) {
+                int x = (int) Math.floor(bmp.getWidth() * (x1 + (x2 - x1) * (gx + 0.5) / 10));
+                int y = (int) Math.floor(bmp.getHeight() * (y1 + (y2 - y1) * (gy + 0.5) / 10));
+                int c = bmp.getPixel(Math.max(0, Math.min(bmp.getWidth() - 1, x)), Math.max(0, Math.min(bmp.getHeight() - 1, y)));
+                out[k++] = (c >> 16) & 0xFF;
+                out[k++] = (c >> 8) & 0xFF;
+                out[k++] = c & 0xFF;
+            }
+        }
+        bmp.recycle();
+        return out;
+    }
+
+    /** Кадр целиком для мерджа: сначала захват экрана (быстро), иначе снимок через спецвозможности (Android 11+). */
+    @Override public Frame frame() {
+        Frame f = Capture.frame(700);
+        if (f != null || Capture.isOn() && Build.VERSION.SDK_INT < 30) return f;
+        Bitmap big = takeShot();
+        if (big == null) return null;
+        try {
+            int sw = big.getWidth(), sh = big.getHeight();
+            int w = Math.max(2, sw / 2), h = Math.max(2, sh / 2);
+            Bitmap small = Bitmap.createScaledBitmap(big, w, h, true);
+            int[] px = new int[w * h];
+            small.getPixels(px, 0, w, 0, 0, w, h);
+            for (int i = 0; i < px.length; i++) px[i] &= 0xFFFFFF;
+            if (small != big) small.recycle();
+            Size s = size();
+            return new Frame(w, h, px, s.w, s.h, ++shotSeq);
+        } finally {
+            big.recycle();
+        }
     }
 
     // ---------- состояние телефона ----------

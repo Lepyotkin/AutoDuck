@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
 
     // ---------- построение ----------
     private void build() {
-        LinearLayout col = Ui.screen(this, "Duck Auto", "Автокормление уток и просмотр рекламы");
+        LinearLayout col = Ui.screen(this, "Duck Auto", "Кормление уток, реклама и мердж");
 
         LinearLayout c1 = Ui.card(this);
         c1.addView(Ui.text(this, "1. Служба", 13, Ui.SUB, true));
@@ -129,6 +129,12 @@ public final class MainActivity extends Activity {
         c3.addView(Ui.button(this, "🍽+📺  Кормление + реклама по кругу", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.COMBO); }
         }));
+        c3.addView(Ui.button(this, "🧩  Мердж", Ui.GREEN, new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(Bot.MERGE); }
+        }));
+        c3.addView(Ui.button(this, "🧩  Настроить мердж: поле и предметы", Ui.BLUE, new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, MergeActivity.class)); }
+        }));
         tvState = Ui.text(this, "", 13.5f, Ui.TEXT, false);
         tvState.setPadding(0, Ui.dp(this, 8), 0, 0);
         c3.addView(tvState);
@@ -153,7 +159,7 @@ public final class MainActivity extends Activity {
         col.addView(c3);
 
         LinearLayout c4 = Ui.card(this);
-        c4.addView(Ui.text(this, "Проверка смены карточки (по желанию)", 13, Ui.SUB, true));
+        c4.addView(Ui.text(this, "Снимки экрана (для мерджа и проверки смены карточки)", 13, Ui.SUB, true));
         tvCap = Ui.text(this, "", 14, Ui.TEXT, false);
         c4.addView(tvCap);
         btnCapOn = Ui.button(this, "Разрешить захват экрана", Ui.BLUE, new View.OnClickListener() {
@@ -201,6 +207,7 @@ public final class MainActivity extends Activity {
             if (s.ducks > 0) b.append("За запуск: уток ").append(s.ducks).append(", кликов ").append(s.clicks)
                 .append(", накормлено ").append(s.fed).append(", пропущено ").append(s.skipped + s.expensive + s.sale + s.breed);
             if (s.adsClaimed > 0) { if (b.length() > 0) b.append('\n'); b.append("Наград за рекламу: ").append(s.adsClaimed); }
+            if (s.merges > 0) { if (b.length() > 0) b.append('\n'); b.append("Соединений в мердже: ").append(s.merges); }
             if (b.length() > 0) b.append('\n');
             b.append("За всё время: кликов ").append(cfg.l("totalClicks")).append(", реклам ").append(cfg.l("totalAds"));
             tvStats.setText(b.toString());
@@ -210,9 +217,9 @@ public final class MainActivity extends Activity {
         }
 
         boolean cap = Capture.isOn();
-        if (cap) tvCap.setText("✔ Захват включён: после свайпа бот ждёт ровно столько, сколько нужно, и видит конец списка.");
-        else if (Build.VERSION.SDK_INT >= 30) tvCap.setText("Захват не включён. Бот использует снимки через спецвозможности — это работает, но чуть медленнее.");
-        else tvCap.setText("Без захвата экрана бот после свайпа ждёт фиксированное время и не видит конец списка уток (остановится по заблокированной ячейке или лимиту уток).");
+        if (cap) tvCap.setText("✔ Захват включён: мердж работает на полной скорости, а в кормлении бот после свайпа ждёт ровно столько, сколько нужно, и видит конец списка.");
+        else if (Build.VERSION.SDK_INT >= 30) tvCap.setText("Захват не включён. Бот использует снимки через спецвозможности — это работает, но медленнее (для мерджа лучше включить захват).");
+        else tvCap.setText("Без захвата экрана мердж не работает, а кормление после свайпа ждёт фиксированное время и не видит конец списка уток.");
         btnCapOn.setVisibility(cap ? View.GONE : View.VISIBLE);
         btnCapOff.setVisibility(cap ? View.VISIBLE : View.GONE);
     }
@@ -224,12 +231,24 @@ public final class MainActivity extends Activity {
             Ui.info(this, "Служба выключена", "Сначала включите службу «Duck Auto» в спецвозможностях (кнопка выше).");
             return;
         }
-        String p = e.problem();
-        if (p != null) { Ui.info(this, "Нужна настройка", p); return; }
+        String p = e.problem(mode);
+        if (p != null) {
+            if (Bot.MERGE.equals(mode)) {
+                final String msg = p;
+                new AlertDialog.Builder(this).setTitle("Нужна настройка").setMessage(msg)
+                    .setPositiveButton("Настроить мердж", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) { startActivity(new Intent(MainActivity.this, MergeActivity.class)); }
+                    })
+                    .setNegativeButton("Закрыть", null).show();
+            } else Ui.info(this, "Нужна настройка", p);
+            return;
+        }
         cfg.set("mode", mode);
         String pkg = cfg.s("gamePkg");
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
-        String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»." : "Откройте экран кормления уток — бот начнёт через пару секунд.";
+        String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»."
+            : Bot.MERGE.equals(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
+            : "Откройте экран кормления уток — бот начнёт через пару секунд.";
         Toast.makeText(this, hint, Toast.LENGTH_LONG).show();
         if (launch != null) {
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);

@@ -51,6 +51,30 @@ public interface Device {
      */
     int[] cardPrint(double x1, double y1, double x2, double y2);
 
+    // ---------- мердж: полный кадр и перетаскивание ----------
+    /**
+     * Свежий снимок экрана целиком (для распознавания поля мерджа). null — снимки недоступны.
+     * Если экран не менялся, можно вернуть прежний кадр с прежним номером.
+     */
+    default Frame frame() { return null; }
+
+    /** Перетаскивание: палец стоит в начале holdMs, затем за moveMs переходит в конец. */
+    default void drag(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
+        swipe(x1, y1, x2, y2, holdMs + moveMs);
+    }
+
+    /**
+     * Несколько перетаскиваний одним жестом, одно за другим с паузой gapMs. Каждый элемент — {x1, y1, x2, y2}.
+     * Возвращается, когда жест закончился. false — система отклонила жест (ядро перейдёт на одиночные).
+     */
+    default boolean dragBatch(int[][] segs, int holdMs, int moveMs, int gapMs) {
+        for (int i = 0; i < segs.length; i++) {
+            drag(segs[i][0], segs[i][1], segs[i][2], segs[i][3], holdMs, moveMs);
+            if (i + 1 < segs.length && gapMs > 0) sleep(gapMs);
+        }
+        return true;
+    }
+
     // ---------- состояние телефона ----------
     boolean screenAwake();
 

@@ -1,0 +1,179 @@
+package ru.duckauto.core;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import ru.duckauto.core.Types.Stopped;
+
+/**
+ * Имитация поля мерджа: сетка ячеек с предметами разных типов. Снимок экрана рисуется в половинном размере с шумом,
+ * как на телефоне. Одинаковые соседи по типу, у которых есть «следующий», при перетаскивании сливаются: на месте
+ * приёмника — следующий тип, на месте взятого — предмет из очереди (или пусто). Несколько кадров после соединения
+ * обе ячейки «мигают» — как анимация в игре. Жесты можно терять (dropProb), пачку — отклонять.
+ */
+public class MergeSim extends SimDevice {
+    public final int rows, cols;
+    public final int[] board;
+    public final Map<Integer, Integer> next = new HashMap<>();   // тип → следующий тип
+    public final List<Integer> queue = new ArrayList<>();        // что появляется на месте взятого предмета
+    private int qi;
+    public double fx1 = 0.05, fy1 = 0.28, fx2 = 0.95, fy2 = 0.28 + 0.90 * 0.5;   // поле (доли экрана)
+    public long animMs = 350;
+    public double dropProb;                // доля жестов, которые «не дошли» до игры
+    public boolean frameOk = true;         // снимки доступны
+    public boolean overlay;                // что-то перекрывает поле (окно)
+    public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
+    public final List<Integer> mergedTypes = new ArrayList<>();
+    public final Map<Integer, Integer> mergedByType = new HashMap<>();
+    private final long[] animUntil;
+    private final Random rng = new Random(777);
+    private final int[] bg;
+    private final int fw = w / 2, fh = h / 2;
+
+    public MergeSim(int rows, int cols) {
+        this.rows = rows;
+        this.cols = cols;
+        this.board = new int[rows * cols];
+        this.animUntil = new long[rows * cols];
+        this.fy2 = fy1 + (fx2 - fx1) * w * rows / (double) cols / h;   // квадратные ячейки
+        this.bg = new int[fw * fh];
+        for (int i = 0; i < bg.length; i++) bg[i] = 0x24303A;
+    }
+
+    // ---------- настройка ----------
+    public MergeSim put(int r, int c, int type) { board[r * cols + c] = type; return this; }
+
+    public MergeSim chain(int... types) {
+        for (int i = 0; i + 1 < types.length; i++) next.put(types[i], types[i + 1]);
+        return this;
+    }
+
+    /** Заполнить поле случайно: типы из списка, доля пустых. */
+    public MergeSim fill(long seed, double emptyShare, int... types) {
+        Random r = new Random(seed);
+        for (int i = 0; i < board.length; i++) board[i] = r.nextDouble() < emptyShare ? 0 : types[r.nextInt(types.length)];
+        return this;
+    }
+
+    public int count(int type) {
+        int n = 0;
+        for (int b : board) if (b == type) n++;
+        return n;
+    }
+
+    /** Сколько пар ещё можно соединить. */
+    public int pairsLeft() {
+        Map<Integer, Integer> cnt = new HashMap<>();
+        for (int b : board) if (b != 0 && next.containsKey(b)) cnt.put(b, (cnt.containsKey(b) ? cnt.get(b) : 0) + 1);
+        int p = 0;
+        for (int n : cnt.values()) p += n / 2;
+        return p;
+    }
+
+    public double[] cellCenter(int r, int c) {
+        double cw = (fx2 - fx1) * w / cols, ch = (fy2 - fy1) * h / rows;
+        return new double[]{fx1 * w + (c + 0.5) * cw, fy1 * h + (r + 0.5) * ch};
+    }
+
+    private int cellAt(int x, int y) {
+        double cw = (fx2 - fx1) * w / cols, ch = (fy2 - fy1) * h / rows;
+        int c = (int) Math.floor((x - fx1 * w) / cw), r = (int) Math.floor((y - fy1 * h) / ch);
+        if (c < 0 || c >= cols || r < 0 || r >= rows) return -1;
+        return r * cols + c;
+    }
+
+    // ---------- жесты ----------
+    @Override public synchronized void drag(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
+        drags++;
+        sleep(holdMs + moveMs);
+        if (dropProb > 0 && rng.nextDouble() < dropProb) { lostDrops++; return; }
+        int a = cellAt(x1, y1), b = cellAt(x2, y2);
+        if (a < 0 || b < 0 || a == b) return;
+        if (now() < animUntil[a] || now() < animUntil[b]) { busyDrops++; return; }
+        int ta = board[a], tb = board[b];
+        if (ta == 0) { emptyDrags++; return; }
+        if (tb == 0) { board[b] = ta; board[a] = 0; return; }
+        if (ta == tb && next.containsKey(ta)) {
+            board[b] = next.get(ta);
+            board[a] = queue.isEmpty() ? 0 : queue.get(qi++ % queue.size());
+            merged++;
+            mergedTypes.add(ta);
+            mergedByType.put(ta, (mergedByType.containsKey(ta) ? mergedByType.get(ta) : 0) + 1);
+            animUntil[a] = animUntil[b] = now() + animMs;
+            return;
+        }
+        board[a] = tb;
+        board[b] = ta;
+        wrongDrops++;
+    }
+
+    @Override public synchronized boolean dragBatch(int[][] segs, int holdMs, int moveMs, int gapMs) {
+        batchesDrag++;
+        if (rejectBatch) return false;
+        for (int i = 0; i < segs.length; i++) {
+            drag(segs[i][0], segs[i][1], segs[i][2], segs[i][3], holdMs, moveMs);
+            if (i + 1 < segs.length && gapMs > 0) sleep(gapMs);
+        }
+        return true;
+    }
+
+    // ---------- снимок ----------
+    private static int mix(int a, int b, int c) {
+        int h = a * 73856093 ^ b * 19349663 ^ c * 83492791;
+        h ^= h >>> 13;
+        h *= 0x5bd1e995;
+        h ^= h >>> 15;
+        return h;
+    }
+
+    /** Цвет «пикселя» предмета: у каждого типа свой узор 4×4 блока — так типы заметно различаются. */
+    private int itemColor(int type, int u, int v) {
+        int h = mix(type, u / 2, v / 2);
+        int r = 40 + (h & 0xFF) % 200, g = 40 + ((h >> 8) & 0xFF) % 200, b = 40 + ((h >> 16) & 0xFF) % 200;
+        return (r << 16) | (g << 8) | b;
+    }
+
+    @Override public synchronized Frame frame() {
+        if (!frameOk) return null;
+        sleep(8);   // съёмка стоит времени
+        int[] px = bg.clone();
+        double cw = (fx2 - fx1) * fw / cols, ch = (fy2 - fy1) * fh / rows;
+        int busyWin = (win != null || popup || overlay) ? 1 : 0;
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                int idx = r * cols + c, type = board[idx];
+                int x0 = (int) Math.round(fx1 * fw + c * cw), x1 = (int) Math.round(fx1 * fw + (c + 1) * cw);
+                int y0 = (int) Math.round(fy1 * fh + r * ch), y1 = (int) Math.round(fy1 * fh + (r + 1) * ch);
+                boolean flash = now() < animUntil[idx];
+                int tile = ((r + c) & 1) == 0 ? 0x33414D : 0x2E3B46;
+                for (int y = y0 + 1; y < y1 - 1; y++) {
+                    for (int x = x0 + 1; x < x1 - 1; x++) {
+                        int col;
+                        if (busyWin == 1) col = 0xA03030 + ((x * 7 + y * 3) & 0x1F);
+                        else if (flash) col = (rng.nextInt(256) << 16) | (rng.nextInt(256) << 8) | rng.nextInt(256);
+                        else if (type == 0) col = tile;
+                        else {
+                            double fu = (x - x0) / (double) (x1 - x0), fv = (y - y0) / (double) (y1 - y0);
+                            // предмет занимает середину ячейки, по краям — плитка
+                            col = (fu > 0.18 && fu < 0.82 && fv > 0.18 && fv < 0.82) ? itemColor(type, (int) (fu * 8), (int) (fv * 8)) : tile;
+                        }
+                        int n = rng.nextInt(7) - 3;   // шум снимка
+                        int rr = Math.max(0, Math.min(255, ((col >> 16) & 0xFF) + n));
+                        int gg = Math.max(0, Math.min(255, ((col >> 8) & 0xFF) + n));
+                        int bb = Math.max(0, Math.min(255, (col & 0xFF) + n));
+                        px[y * fw + x] = (rr << 16) | (gg << 8) | bb;
+                    }
+                }
+            }
+        }
+        // панель управления поверх экрана
+        if (panel != null) {
+            for (int y = Math.max(0, panel[1] / 2); y < Math.min(fh, (panel[1] + panel[3]) / 2); y++)
+                for (int x = Math.max(0, panel[0] / 2); x < Math.min(fw, (panel[0] + panel[2]) / 2); x++) px[y * fw + x] = 0x101010;
+        }
+        return new Frame(fw, fh, px, w, h, now() / 33);
+    }
+}

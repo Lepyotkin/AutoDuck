@@ -54,9 +54,26 @@ final class Engine {
         return null;
     }
 
+    /** Проверка для конкретного режима (у мерджа свои условия). */
+    String problem(String mode) {
+        String p = problem();
+        if (p != null) return p;
+        if (Bot.MERGE.equals(mode)) {
+            if (!Capture.isOn() && android.os.Build.VERSION.SDK_INT < 30)
+                return "Мерджу нужны снимки экрана: на Android ниже 11 включите «Разрешить захват экрана» на главном экране";
+            return bot.merge.problem();
+        }
+        return null;
+    }
+
+    /** Результат последнего «Снять поле»: группы неопознанных ячеек с миниатюрами. Читает экран настройки мерджа. */
+    volatile java.util.List<MergeActivity.Cand> cands;
+    /** Текст последней проверки «Что видит бот» — экран настройки покажет его при возврате. */
+    volatile String report;
+
     /** Запуск режима с проверкой. Возвращает текст проблемы или null. */
     String start(String mode) {
-        String p = problem();
+        String p = problem(mode);
         if (p != null) return p;
         if (!bot.start(mode)) return "Уже работает";
         return null;

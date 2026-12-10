@@ -39,6 +39,69 @@ final class Picker {
 
     void pickZone(String hint, Result r) { start(hint, true, r); }
 
+    /** Подсказка с одной кнопкой: после нажатия подсказка убирается и приходит {1}. Нужна, чтобы снять экран без подсказки. */
+    void confirm(final String hint, final String label, final Result res) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                removeViews();
+                float d = svc.getResources().getDisplayMetrics().density;
+                LinearLayout box = new LinearLayout(svc);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setBackgroundColor(0xF0202028);
+                box.setPadding((int) (12 * d), (int) (36 * d), (int) (12 * d), (int) (8 * d));
+                TextView t = new TextView(svc);
+                t.setText(hint);
+                t.setTextColor(Color.WHITE);
+                t.setTextSize(14);
+                box.addView(t);
+                LinearLayout row = new LinearLayout(svc);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.addView(btn(label, 0xFF2E7D32, new View.OnClickListener() {
+                    @Override public void onClick(View v) { removeViews(); res.done(new double[]{1}); }
+                }));
+                row.addView(btn("Отмена", 0xFF555566, new View.OnClickListener() {
+                    @Override public void onClick(View v) { removeViews(); res.done(null); }
+                }));
+                box.addView(row);
+                banner = box;
+                WindowManager.LayoutParams lp = params(false);
+                lp.gravity = Gravity.TOP;
+                try { wm.addView(banner, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать подсказку: " + e); banner = null; res.done(null); }
+            }
+        });
+    }
+
+    /** Показывает сетку поля поверх экрана на ms миллисекунд — проверить, что ячейки легли ровно. Касания не перехватывает. */
+    void showGrid(final double[] z, final int rows, final int cols, final long ms) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                removeViews();
+                final DisplayMetrics dm = new DisplayMetrics();
+                wm.getDefaultDisplay().getRealMetrics(dm);
+                final View v = new View(svc) {
+                    final Paint p = new Paint();
+                    @Override protected void onDraw(Canvas c) {
+                        p.setColor(0xFFFFEB3B);
+                        p.setStrokeWidth(4);
+                        float x1 = (float) (z[0] * dm.widthPixels), y1 = (float) (z[1] * dm.heightPixels);
+                        float x2 = (float) (z[2] * dm.widthPixels), y2 = (float) (z[3] * dm.heightPixels);
+                        for (int i = 0; i <= cols; i++) { float x = x1 + (x2 - x1) * i / cols; c.drawLine(x, y1, x, y2, p); }
+                        for (int j = 0; j <= rows; j++) { float y = y1 + (y2 - y1) * j / rows; c.drawLine(x1, y, x2, y, p); }
+                    }
+                };
+                int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+                final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+                try { wm.addView(v, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать сетку: " + e); return; }
+                main.postDelayed(new Runnable() {
+                    @Override public void run() { try { wm.removeView(v); } catch (RuntimeException e) { /* уже убрано */ } }
+                }, ms);
+            }
+        });
+    }
+
     void cancel() {
         main.post(new Runnable() {
             @Override public void run() { removeViews(); }

@@ -16,6 +16,8 @@ import android.view.WindowManager;
 
 import java.nio.ByteBuffer;
 
+import ru.duckauto.core.Frame;
+
 /**
  * Захват экрана через MediaProjection: нужен только для отпечатка карточки утки (после свайпа проверяем,
  * что карточка сменилась). Кадр уменьшен вдвое. Если захвата нет — приложение пробует снимок через службу
@@ -27,7 +29,8 @@ final class Capture {
     private static VirtualDisplay vd;
     private static ImageReader reader;
     private static byte[] frame;
-    private static int fw, fh, stride, pix;
+    private static int fw, fh, stride, pix, screenW, screenH;
+    private static long seq;
 
     static boolean isOn() { return on; }
 
@@ -44,6 +47,8 @@ final class Capture {
             }, h);
             DisplayMetrics dm = new DisplayMetrics();
             ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            screenW = dm.widthPixels;
+            screenH = dm.heightPixels;
             int w = Math.max(2, (dm.widthPixels / 2) & ~1), hh = Math.max(2, (dm.heightPixels / 2) & ~1);
             reader = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 2);
             vd = proj.createVirtualDisplay("duckauto", w, hh, dm.densityDpi,
@@ -69,26 +74,32 @@ final class Capture {
         if (was) Logger.log("capture", "захват экрана выключен");
     }
 
+    /** Забирает новый кадр, если он есть. true — есть какой-то кадр (новый или прежний). Вызывать под замком класса. */
+    private static boolean acquire() {
+        Image img = reader.acquireLatestImage();
+        if (img != null) {
+            try {
+                Image.Plane p = img.getPlanes()[0];
+                ByteBuffer b = p.getBuffer();
+                int need = b.remaining();
+                if (frame == null || frame.length != need) frame = new byte[need];
+                b.get(frame, 0, need);
+                stride = p.getRowStride();
+                pix = p.getPixelStride();
+                fw = img.getWidth();
+                fh = img.getHeight();
+                seq++;
+            } finally { img.close(); }
+        }
+        // Экран не менялся — новых кадров нет, и последний кадр остаётся верным
+        return frame != null;
+    }
+
     /** Цвета в сетке 10×10 точек внутри области (доли экрана): 300 чисел. null — кадра нет. */
     static synchronized int[] print(double x1, double y1, double x2, double y2) {
         if (!on || reader == null) return null;
         try {
-            Image img = reader.acquireLatestImage();
-            if (img != null) {
-                try {
-                    Image.Plane p = img.getPlanes()[0];
-                    ByteBuffer b = p.getBuffer();
-                    int need = b.remaining();
-                    if (frame == null || frame.length != need) frame = new byte[need];
-                    b.get(frame, 0, need);
-                    stride = p.getRowStride();
-                    pix = p.getPixelStride();
-                    fw = img.getWidth();
-                    fh = img.getHeight();
-                } finally { img.close(); }
-            }
-            // Экран не менялся — новых кадров нет, и последний кадр остаётся верным
-            if (frame == null) return null;
+            if (!acquire()) return null;
             int[] out = new int[300];
             int k = 0;
             for (int gy = 0; gy < 10; gy++) {
@@ -109,5 +120,39 @@ final class Capture {
             Logger.log("capture", "ошибка чтения кадра: " + e);
             return null;
         }
+    }
+
+    /**
+     * Последний кадр целиком (вдвое меньше экрана). Если кадров ещё не было — ждёт до waitMs: на неподвижном экране
+     * первый кадр может прийти не сразу. null — захват не включён или кадра нет.
+     */
+    static Frame frame(long waitMs) {
+        long end = System.currentTimeMillis() + Math.max(0, waitMs);
+        while (true) {
+            synchronized (Capture.class) {
+                if (!on || reader == null) return null;
+                try {
+                    if (acquire()) return build();
+                } catch (RuntimeException e) {
+                    Logger.log("capture", "ошибка чтения кадра: " + e);
+                    return null;
+                }
+            }
+            if (System.currentTimeMillis() >= end) return null;
+            try { Thread.sleep(40); } catch (InterruptedException e) { throw new ru.duckauto.core.Types.Stopped(); }
+        }
+    }
+
+    private static Frame build() {
+        int[] px = new int[fw * fh];
+        byte[] f = frame;
+        int i = 0;
+        for (int y = 0; y < fh; y++) {
+            int off = y * stride;
+            for (int x = 0; x < fw; x++, off += pix) {
+                px[i++] = ((f[off] & 0xFF) << 16) | ((f[off + 1] & 0xFF) << 8) | (f[off + 2] & 0xFF);
+            }
+        }
+        return new Frame(fw, fh, px, screenW, screenH, seq);
     }
 }
