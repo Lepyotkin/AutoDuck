@@ -86,6 +86,14 @@ public class CoreTests {
         Cfg c2 = cfg();
         c2.importJson(c.exportJson());
         eq(33, c2.i("pause"), "экспорт → импорт");
+        final String[] saved = {"{\"mode\":\"combo\",\"pause\":44,\"autoRounds\":3}"};
+        Cfg old = new Cfg(new Cfg.Store() {
+            @Override public String load() { return saved[0]; }
+            @Override public void save(String json) { }
+        });
+        eq("feed", old.s("mode"), "убранный режим «combo» в старых настройках заменён на кормление");
+        eq(44, old.i("pause"), "остальные старые настройки сохранились");
+        check(!old.has("autoRounds"), "ключи убранного круга не подхватываются");
         Map<String, Object> o = Json.parseObject("{\"a\":[1,2,{\"b\":null}],\"s\":\"x\\u0041\\n\",\"t\":true,\"n\":-1.5e2}");
         eq("xA\n", o.get("s"), "escape в строке");
         eq(-150.0, o.get("n"), "число с экспонентой");
@@ -314,39 +322,6 @@ public class CoreTests {
         check(b.lastEnd().contains("прошло"), "стоп по времени: " + b.lastEnd());
     }
 
-    static void combo() {
-        SimDevice sim = new SimDevice();
-        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
-        sim.add(new Duck("COMMON", 1).kind("locked"));
-        sim.adsAvail = 4;
-        Cfg c = cfg();
-        c.set("autoRounds", 2.0);
-        c.set("adsAutoEvery", 0.0);
-        c.set("adsMax", 2.0);
-        Bot b = bot(sim, c);
-        b.runSync(Bot.COMBO);
-        check(b.lastEnd().contains("выполнено кругов: 2"), "причина: " + b.lastEnd());
-        eq(4, sim.adsClaimed, "реклама в каждом круге");
-        eq(200, sim.ducks.get(0).clicks, "утка #0 накормлена в обоих кругах (возврат к первой утке работает)");
-        eq(200, sim.ducks.get(2).clicks, "утка #2 накормлена в обоих кругах");
-        check(sim.firstAdsT > 0 && sim.firstAdsT < sim.firstFeedClickT, "сначала реклама, потом кормление");
-        eq("DUCKS", sim.scene.name(), "в конце — на вкладке «Утки»");
-        eq(2, (int) b.stats.adsPasses, "проходов рекламы");
-
-        // отдых между кругами
-        sim = new SimDevice();
-        sim.add(new Duck("COMMON", 1).price(5)).add(new Duck("COMMON", 1).kind("locked"));
-        c = cfg();
-        c.set("autoRounds", 2.0);
-        c.set("autoRest", 1.0);
-        c.set("adsInAuto", false);
-        long t0 = sim.now();
-        b = bot(sim, c);
-        b.runSync(Bot.COMBO);
-        check(sim.now() - t0 >= 60_000, "отдых минуту между кругами");
-        eq(200, sim.ducks.get(0).clicks, "оба круга выполнены");
-    }
-
     static void guard() {
         final SimDevice sim = new SimDevice().add(new Duck("COMMON", 1).price(5));
         sim.foreground = "other.app";
@@ -446,7 +421,6 @@ public class CoreTests {
         run("Зона чтения текста", CoreTests::readZone);
         run("Пакетные клики отклонены системой", CoreTests::batchRejected);
         run("Реклама", CoreTests::ads);
-        run("Кормление + реклама по кругу", CoreTests::combo);
         run("Сторож: игра не на экране, экран заблокирован", CoreTests::guard);
         run("Остановка по времени", CoreTests::stopMinutes);
         run("Пауза и продолжение", CoreTests::pauseResume);

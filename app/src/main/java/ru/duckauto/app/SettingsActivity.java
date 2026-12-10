@@ -101,14 +101,6 @@ public final class SettingsActivity extends Activity {
         go("Запасная кнопка «ЗАКРЫТЬ»", "Сейчас: " + pointText("adsCloseAt"), new Runnable() { @Override public void run() { pickPoint("adsCloseAt", "Коснитесь жёлтой кнопки «ЗАКРЫТЬ» на экране «Сейчас рекламы нет»."); } });
         go("Проверить, что видит бот в рекламе", "Откройте «Задания» → «Реклама» — через 8 секунд бот покажет, что он видит", new Runnable() { @Override public void run() { testAds(); } });
 
-        head("Кормление + реклама по кругу");
-        tog("adsInAuto", "Смотреть рекламу в круге", "Перед кормлением бот забирает награды и возвращается на «Утки»");
-        num("adsAutoEvery", "Не чаще, чем раз в", null, 0, 1440, "мин", true, 1, "каждый круг");
-        num("autoFeedMin", "Максимум времени на проход кормления", null, 0, 600, "мин", true, 1, "до конца уток");
-        num("autoRest", "Отдых между кругами", null, 0, 1440, "мин", true, 1, "без отдыха");
-        num("autoRounds", "Сколько кругов", null, 0, 1000, "шт.", true, 1, "пока не остановите");
-        tog("autoRewind", "Перед кормлением возвращаться к первой утке", null);
-
         head("Мердж");
         go("Поле и предметы мерджа", "Область поля, сетка, предметы, проверка", new Runnable() { @Override public void run() { startActivity(new Intent(SettingsActivity.this, MergeActivity.class)); } });
         num("mMulti", "Соединений за один жест", "Бот тянет сразу несколько пар. Если игра пропускает жесты — уменьшите", 1, 8, "шт.", true, 1, null);

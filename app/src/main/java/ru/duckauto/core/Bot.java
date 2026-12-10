@@ -3,7 +3,7 @@ package ru.duckauto.core;
 import ru.duckauto.core.Types.Stopped;
 
 /**
- * Запуск и остановка работы: режимы «Кормление», «Реклама», «Кормление + реклама»,
+ * Запуск и остановка работы: режимы «Кормление», «Реклама», «Мердж»,
  * пауза и автопауза, сторож (игра не на экране / экран заблокирован), условия остановки,
  * восстановление после сбоев. Порт управляющей части скрипта Duck Auto.
  */
@@ -11,7 +11,7 @@ public final class Bot {
     /** Пакет самого приложения: панель управления не считается «уходом из игры». */
     public static String OWN = "ru.duckauto";
 
-    public static final String FEED = "feed", ADS = "ads", COMBO = "combo", MERGE = "merge";
+    public static final String FEED = "feed", ADS = "ads", MERGE = "merge";
 
     /** Счётчики за запуск. Пишет только рабочий поток. */
     public static final class Stats {
@@ -46,7 +46,7 @@ public final class Bot {
     private volatile String lastEnd = "";
     private Thread worker;
 
-    long startTime, pauseStart, phaseEnd, lastGuardT;
+    long startTime, pauseStart, lastGuardT;
     /** Для тестов: следить за окнами не в отдельном потоке, а между пачками кликов. */
     public boolean inlineWatch;
 
@@ -88,7 +88,6 @@ public final class Bot {
     // ---------- запуск ----------
     public static String modeName(String m) {
         if (ADS.equals(m)) return "Реклама";
-        if (COMBO.equals(m)) return "Кормление + реклама";
         if (MERGE.equals(m)) return "Мердж";
         return "Кормление";
     }
@@ -121,7 +120,7 @@ public final class Bot {
     }
 
     private void prepare(String m) {
-        if (!FEED.equals(m) && !ADS.equals(m) && !COMBO.equals(m) && !MERGE.equals(m)) m = FEED;
+        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m)) m = FEED;
         mode = m;
         stats = new Stats();
         stats.start = dev.now();
@@ -129,7 +128,6 @@ public final class Bot {
         feed.reset();
         ads.reset();
         startTime = dev.now();
-        phaseEnd = 0;
         lastGuardT = 0;
         lastEnd = "";
         autoPausedKind = null;
@@ -147,8 +145,6 @@ public final class Bot {
                 runGuarded("merge", new Runnable() { @Override public void run() { merge.body(); } });
             } else if (ADS.equals(m)) {
                 runGuarded("ads", new Runnable() { @Override public void run() { adsRun(); } });
-            } else {
-                runGuarded("combo", new Runnable() { @Override public void run() { comboLoop(); } });
             }
         } catch (Stopped e) {
             // остановили — ничего не делаем
@@ -166,7 +162,6 @@ public final class Bot {
             was = running;
             running = false;
             paused = false;
-            phaseEnd = 0;
             autoPausedKind = null;
             if (was) {
                 stats.end = dev.now();
@@ -201,10 +196,9 @@ public final class Bot {
     public void resume() {
         if (!paused) return;
         autoPausedKind = null;
-        // время паузы не считается в «остановить через M минут» и в фазы
+        // время паузы не считается в «остановить через M минут»
         long d = dev.now() - pauseStart;
         startTime += d;
-        if (phaseEnd > 0) phaseEnd += d;
         paused = false;
         say("Продолжаю…" + stopSummary());
         changed();
@@ -261,8 +255,6 @@ public final class Bot {
         dev.sleep(ms);
     }
 
-    boolean phaseOver() { return phaseEnd > 0 && dev.now() >= phaseEnd; }
-
     String stopSummary() {
         double m = cfg.d("stopMinutes");
         if (m > 0) return "\nстоп через " + fmtTime((long) (startTime + m * 60000 - dev.now()));
@@ -275,11 +267,10 @@ public final class Bot {
         return null;
     }
 
-    /** Пауза, которая прерывается остановкой, концом фазы и условием «стоп через M минут». false — прервана. */
+    /** Пауза, которая прерывается остановкой и условием «стоп через M минут». false — прервана. */
     boolean sleepChecked(long ms) {
         long end = dev.now() + ms;
         while (running && dev.now() < end) {
-            if (phaseOver()) return false;
             if (paused) {
                 long p0 = dev.now();
                 if (!waitIfPaused()) return false;
@@ -353,55 +344,6 @@ public final class Bot {
                 say("📺 Реклама: " + e.text + "\n⏳ следующий проход через " + fmtTime(next - dev.now()) +
                     " (проход " + rounds + ", забрано " + stats.adsClaimed + ")");
                 if (!sleepChecked(1000)) return;
-            }
-        }
-    }
-
-    // ---------- режим «Кормление + реклама» ----------
-    private int round, lastDucks;
-
-    private String head() {
-        int r = cfg.i("autoRounds");
-        return "Круг " + round + (r > 0 ? "/" + r : "");
-    }
-
-    private void comboLoop() {
-        round = 1;
-        lastDucks = 0;
-        while (running) {
-            if (!waitIfPaused()) break;
-            int rounds = cfg.i("autoRounds");
-            if (rounds > 0 && round > rounds) { autoStop("выполнено кругов: " + rounds); break; }
-            phaseEnd = 0;
-            // реклама: заходим в «Задания», забираем награды и возвращаемся на «Утки»
-            if (cfg.b("adsInAuto") && ads.due()) {
-                ads.autoStep(head() + " · ");
-                if (!running) break;
-            }
-            if (cfg.b("autoRewind")) feed.rewind(head(), lastDucks);
-            if (!running) break;
-            int before = stats.ducks;
-            double mins = cfg.d("autoFeedMin");
-            phaseEnd = mins > 0 ? dev.now() + (long) (mins * 60000) : 0;
-            say(head() + " · 🍽 кормление");
-            Feed.End fe = feed.body();
-            phaseEnd = 0;
-            if (!running) break;
-            lastDucks = stats.ducks - before;
-            if (fe != null && !fe.ok) {   // нужна помощь: пауза; после продолжения проход повторится
-                autoPause("field", fe.text + " — проверьте экран кормления");
-                continue;
-            }
-            round++;
-            // круг закончен — отдых
-            double rest = cfg.d("autoRest");
-            boolean last = rounds > 0 && round > rounds;
-            if (rest > 0 && !last) {
-                long restEnd = dev.now() + (long) (rest * 60000);
-                while (running && dev.now() < restEnd) {
-                    say(head() + " · 💤 отдых, осталось " + fmtTime(restEnd - dev.now()) + stopSummary());
-                    if (!sleepChecked(1000)) break;
-                }
             }
         }
     }

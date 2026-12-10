@@ -49,7 +49,6 @@ public final class Ads {
     private final Bot bot;
     private final Device dev;
     private final Cfg cfg;
-    private long nextAuto;
     private volatile End last;
 
     Ads(Bot bot) {
@@ -59,14 +58,10 @@ public final class Ads {
     }
 
     void reset() {
-        nextAuto = 0;
         last = null;
     }
 
     public End last() { return last; }
-
-    /** Пора ли смотреть рекламу в круге. */
-    boolean due() { return cfg.b("adsInAuto") && dev.now() >= nextAuto; }
 
     // ---------- чтение экрана ----------
     private List<Item> items(Pattern re) {
@@ -311,27 +306,6 @@ public final class Ads {
     private void say(String pre, String t, int got0) {
         int k = bot.stats.adsClaimed - got0;
         bot.say(pre + "📺 " + t + "\nНаград забрано: " + k + (got0 > 0 ? " (за запуск " + bot.stats.adsClaimed + ")" : ""));
-    }
-
-    /** После рекламы — на вкладку «Утки» (нужно кругу кормления). */
-    boolean backToDucks() {
-        for (int k = 0; k < 4 && bot.isRunning(); k++) {
-            View st = read();
-            if (st.noAds || st.search) { bot.sleep(500); continue; }
-            if (st.navDucks != null) { tap(st.navDucks); bot.sleep(1000); return true; }
-            Reader.State a = bot.reader.analyze(bot.reader.watchItems(), null);
-            if (a.win != null || a.popup) bot.feed.dismissWindows(); else bot.sleep(400);
-        }
-        return false;
-    }
-
-    /** Реклама внутри круга: не чаще, чем раз в adsAutoEvery минут. */
-    void autoStep(String pre) {
-        End e = body(pre);
-        nextAuto = dev.now() + (long) (Math.max(0, cfg.d("adsAutoEvery")) * 60000);
-        if (!bot.isRunning()) return;
-        if (!e.ok) bot.toast("Реклама: " + e.text);
-        backToDucks();
     }
 
     /** Для проверки в настройках: что бот видит сейчас и что сделал бы. */

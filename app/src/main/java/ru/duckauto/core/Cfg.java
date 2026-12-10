@@ -32,6 +32,8 @@ public final class Cfg {
         if (raw != null && raw.length() > 1) {
             try { merge(Json.parseObject(raw), false); } catch (RuntimeException e) { /* битый файл — остаются значения по умолчанию */ }
         }
+        // режим «Кормление + реклама по кругу» убран — в старых настройках он мог остаться выбранным
+        if (!"feed".equals(m.get("mode")) && !"ads".equals(m.get("mode")) && !"merge".equals(m.get("mode"))) m.put("mode", "feed");
     }
 
     // ---------- чтение ----------
@@ -260,7 +262,7 @@ public final class Cfg {
     public static Map<String, Object> defaults() {
         Map<String, Object> d = new LinkedHashMap<>();
         // ----- общие -----
-        d.put("mode", "feed");            // режим по умолчанию: feed | ads | combo
+        d.put("mode", "feed");            // режим по умолчанию: feed | ads | merge
         d.put("panelX", -1.0); d.put("panelY", -1.0);
         d.put("panelMini", false);
         d.put("panelAlways", false);      // панель видна не только в игре
@@ -289,15 +291,8 @@ public final class Cfg {
         d.put("adsEndWait", 120.0);       // настоящая реклама: сколько секунд ждать её конца (закрывать не нужно)
         d.put("adsCloseReal", false);     // закрывать настоящую рекламу крестиком (обычно не нужно)
         d.put("adsPlayWait", 35.0);       // если закрытие включено: через сколько секунд нажимать крестик
-        d.put("adsInAuto", true);         // в режиме «Кормление + реклама» смотреть рекламу
-        d.put("adsAutoEvery", 30.0);      // не чаще раза в N минут (0 — каждый круг)
         d.put("adsX", pt(0.91, 0.137));        // запасные координаты крестика рекламы
         d.put("adsCloseAt", pt(0.5, 0.68));    // запасные координаты кнопки «ЗАКРЫТЬ»
-        // ----- кормление + реклама по кругу -----
-        d.put("autoFeedMin", 0.0);        // максимум минут на один проход кормления (0 — до конца уток)
-        d.put("autoRest", 0.0);           // отдых между кругами, минут
-        d.put("autoRounds", 0.0);         // сколько кругов (0 — пока не остановите)
-        d.put("autoRewind", true);        // перед кормлением возвращаться к первой утке
         // ----- кормление -----
         Map<String, Object> clicks = new LinkedHashMap<>();
         clicks.put("COMMON", row("1", 100, "2", 200, "3", 150, "4", 134, "5", 125, "default", 125));

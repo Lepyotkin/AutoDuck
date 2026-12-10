@@ -401,31 +401,9 @@ public final class Feed {
         return false;
     }
 
-    /** Возвращает к первой утке (перед проходом по кругу). */
-    void rewind(String head, int lastDucks) {
-        int n = 0, max = cfg.i("maxDucks");
-        bot.say(head + " · ↩ возвращаюсь к первой утке…");
-        while (bot.isRunning() && n < max) {
-            if (!bot.waitIfPaused()) return;
-            int[] before = cardPrint();
-            if (before == null) {   // смену карточки проверить нельзя — столько свайпов, сколько было уток в прошлый раз
-                int k = Math.min(max, lastDucks);
-                for (int j = 0; j < k && bot.isRunning(); j++) {
-                    doSwipe(true);
-                    if (!bot.sleepChecked(cfg.i("afterSwipe"))) return;
-                }
-                return;
-            }
-            doSwipe(true);
-            if (!waitCardChange(before)) return;
-            n++;
-        }
-    }
-
     // ---------- проход ----------
     private void finish(boolean ok, String text) {
         if (feedEnd != null) return;
-        if (ok && bot.phaseOver()) text = "время прохода вышло";
         feedEnd = new End(ok, text);
         if (Bot.FEED.equals(bot.mode())) {
             bot.stop(text);
@@ -433,7 +411,7 @@ public final class Feed {
         }
     }
 
-    /** Один проход: смотрит утку, кормит, листает дальше — пока утки не кончатся (или не выйдет время фазы). */
+    /** Один проход: смотрит утку, кормит, листает дальше — пока утки не кончатся. */
     End body() {
         int unknownRow = 0, winRow = 0;
         feedEnd = null;
@@ -441,7 +419,6 @@ public final class Feed {
         int maxDucks = cfg.i("maxDucks");
         for (int i = 1; bot.isRunning() && feedEnd == null && i <= maxDucks; i++) {
             if (!bot.waitIfPaused()) break;
-            if (bot.phaseOver()) { finish(true, "время прохода вышло"); break; }
             if (bot.guardCheck(1500)) { i--; continue; }   // игра ушла с экрана — после продолжения смотрим ту же утку
             String why = bot.stopReason();
             if (why != null) { bot.autoStop(why); break; }

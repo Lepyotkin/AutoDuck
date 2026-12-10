@@ -126,9 +126,6 @@ public final class MainActivity extends Activity {
         c3.addView(Ui.button(this, "📺  Реклама", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.ADS); }
         }));
-        c3.addView(Ui.button(this, "🍽+📺  Кормление + реклама по кругу", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.COMBO); }
-        }));
         c3.addView(Ui.button(this, "🧩  Мердж", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.MERGE); }
         }));
