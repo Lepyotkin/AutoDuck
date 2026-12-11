@@ -58,16 +58,18 @@ final class Engine {
     String problem(String mode) {
         String p = problem();
         if (p != null) return p;
-        if (Bot.MERGE.equals(mode)) {
+        if (Bot.MERGE.equals(mode) || Bot.SORT.equals(mode)) {
             if (!Capture.isOn() && android.os.Build.VERSION.SDK_INT < 30)
                 return "Мерджу нужны снимки экрана: на Android ниже 11 включите «Разрешить захват экрана» на главном экране";
-            return bot.merge.problem();
+            return bot.merge.problem(Bot.SORT.equals(mode));
         }
         return null;
     }
 
     /** Результат последнего «Снять поле»: группы неопознанных ячеек с миниатюрами. Читает экран настройки мерджа. */
     volatile java.util.List<MergeActivity.Cand> cands;
+    /** Предмет, для которого сейчас добавляем новые виды («Добавить вариант»): найденные на поле можно добавить к нему одним нажатием. */
+    volatile String target;
     /** Текст последней проверки «Что видит бот» — экран настройки покажет его при возврате. */
     volatile String report;
 

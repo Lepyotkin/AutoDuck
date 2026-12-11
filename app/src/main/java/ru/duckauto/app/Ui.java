@@ -120,6 +120,27 @@ final class Ui {
             .show();
     }
 
+    interface TextResult { void done(String v); }
+
+    /** Диалог ввода строки. Пустой ввод допускается, если empty = true. */
+    static void inputText(Activity a, String title, String hint, String cur, final boolean empty, final TextResult r) {
+        final EditText e = new EditText(a);
+        e.setInputType(InputType.TYPE_CLASS_TEXT);
+        e.setText(cur == null ? "" : cur);
+        e.setSelectAllOnFocus(true);
+        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle(title);
+        if (hint != null && hint.length() > 0) b.setMessage(hint);
+        b.setView(e)
+            .setPositiveButton("Готово", new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    String v = e.getText().toString().trim();
+                    if (v.length() > 0 || empty) r.done(v);
+                }
+            })
+            .setNegativeButton("Отмена", null)
+            .show();
+    }
+
     static String trim(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
     static void info(Activity a, String title, String msg) {

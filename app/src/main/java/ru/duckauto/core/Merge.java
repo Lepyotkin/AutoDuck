@@ -10,7 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
+import ru.duckauto.core.Types.Item;
 import ru.duckauto.core.Types.Size;
 import ru.duckauto.core.Types.Zone;
 
@@ -33,7 +35,7 @@ public final class Merge {
 
     // ---------- предметы ----------
     public static final class MItem {
-        public String id, name, mode = MERGE, next;
+        public String id, name, mode = MERGE, next, cat;   // cat — id категории или null
         public int stopAt;
         public final List<int[]> sigs = new ArrayList<>();
         public boolean merges() { return MERGE.equals(mode); }
@@ -53,6 +55,7 @@ public final class Merge {
             String mode = str(m.get("mode"));
             if (SKIP.equals(mode) || EMPTY.equals(mode)) it.mode = mode;
             it.next = str(m.get("next"));
+            it.cat = str(m.get("cat"));
             it.stopAt = m.get("stopAt") instanceof Number ? ((Number) m.get("stopAt")).intValue() : 0;
             if (m.get("sigs") instanceof List) {
                 for (Object s : (List<Object>) m.get("sigs")) {
@@ -73,6 +76,7 @@ public final class Merge {
             m.put("name", it.name);
             m.put("mode", it.mode);
             m.put("next", it.next);
+            m.put("cat", it.cat);
             m.put("stopAt", Double.valueOf(it.stopAt));
             List<Object> sg = new ArrayList<>();
             for (int[] s : it.sigs) sg.add(hex(s));
@@ -82,8 +86,168 @@ public final class Merge {
         cfg.set("mItems", list);
     }
 
+    // ---------- категории ----------
+    /** Категория: порядок в списке — приоритет; merge=false — все её предметы не соединяются. */
+    public static final class Cat {
+        public String id, name;
+        public boolean merge = true;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<Cat> loadCats(Cfg cfg) {
+        List<Cat> out = new ArrayList<>();
+        for (Object o : cfg.list("mCats")) {
+            if (!(o instanceof Map)) continue;
+            Map<String, Object> m = (Map<String, Object>) o;
+            Cat c = new Cat();
+            c.id = str(m.get("id"));
+            if (c.id == null) continue;
+            c.name = str(m.get("name")) != null ? str(m.get("name")) : c.id;
+            c.merge = !(m.get("merge") instanceof Boolean) || ((Boolean) m.get("merge")).booleanValue();
+            out.add(c);
+        }
+        return out;
+    }
+
+    public static void saveCats(Cfg cfg, List<Cat> cats) {
+        List<Object> list = new ArrayList<>();
+        for (Cat c : cats) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", c.id);
+            m.put("name", c.name);
+            m.put("merge", Boolean.valueOf(c.merge));
+            list.add(m);
+        }
+        cfg.set("mCats", list);
+    }
+
+    public static Cat addCat(Cfg cfg, String name) {
+        List<Cat> cats = loadCats(cfg);
+        int max = 0;
+        for (Cat c : cats) {
+            try { max = Math.max(max, Integer.parseInt(c.id.substring(1))); } catch (RuntimeException e) { /* чужой id */ }
+        }
+        Cat c = new Cat();
+        c.id = "c" + (max + 1);
+        c.name = name;
+        cats.add(c);
+        saveCats(cfg, cats);
+        return c;
+    }
+
+    /** Удаляет категорию; её предметы остаются без категории. */
+    public static void removeCat(Cfg cfg, String id) {
+        List<Cat> cats = loadCats(cfg);
+        for (Iterator<Cat> k = cats.iterator(); k.hasNext(); ) if (k.next().id.equals(id)) k.remove();
+        saveCats(cfg, cats);
+        List<MItem> items = load(cfg);
+        for (MItem it : items) if (id.equals(it.cat)) it.cat = null;
+        save(cfg, items);
+    }
+
+    public static void moveCat(Cfg cfg, String id, int dir) {
+        List<Cat> cats = loadCats(cfg);
+        for (int i = 0; i < cats.size(); i++) {
+            if (cats.get(i).id.equals(id)) {
+                int j = i + dir;
+                if (j < 0 || j >= cats.size()) return;
+                Collections.swap(cats, i, j);
+                saveCats(cfg, cats);
+                return;
+            }
+        }
+    }
+
+    /** Предметы в порядке приоритета: категории по порядку, внутри — по списку; без категории — в конце. */
+    public static List<MItem> sorted(List<MItem> items, List<Cat> cats) {
+        List<MItem> out = new ArrayList<>();
+        Set<String> known = new HashSet<>();
+        for (Cat c : cats) {
+            known.add(c.id);
+            for (MItem it : items) if (c.id.equals(it.cat)) out.add(it);
+        }
+        for (MItem it : items) if (it.cat == null || !known.contains(it.cat)) out.add(it);
+        return out;
+    }
+
+    /** Соединяется ли предмет с учётом категории. */
+    public static boolean canMerge(MItem it, List<Cat> cats) {
+        if (!it.merges()) return false;
+        if (it.cat == null) return true;
+        for (Cat c : cats) if (c.id.equals(it.cat)) return c.merge;
+        return true;
+    }
+
+    /** Уровень предмета в цепочке: сколько шагов от её начала (по связям «следующий»). */
+    public static Map<String, Integer> chainLevels(List<MItem> items) {
+        Map<String, String> prev = new HashMap<>();
+        for (MItem it : items) if (it.next != null) prev.put(it.next, it.id);
+        Map<String, Integer> lvl = new HashMap<>();
+        for (MItem it : items) {
+            int n = 0;
+            String cur = it.id;
+            Set<String> seen = new HashSet<>();
+            while (prev.containsKey(cur) && seen.add(cur)) { cur = prev.get(cur); n++; }
+            lvl.put(it.id, n);
+        }
+        return lvl;
+    }
+
+    /** Цепочки: каждая начинается с предмета, на который никто не указывает, и идёт по связям «следующий». Одиночные — тоже цепочки. */
+    public static List<List<MItem>> chains(List<MItem> items) {
+        Map<String, MItem> byId = new LinkedHashMap<>();
+        Set<String> pointed = new HashSet<>();
+        for (MItem it : items) byId.put(it.id, it);
+        for (MItem it : items) if (it.next != null && byId.containsKey(it.next)) pointed.add(it.next);
+        List<List<MItem>> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (MItem it : items) {
+            if (pointed.contains(it.id)) continue;
+            List<MItem> ch = new ArrayList<>();
+            for (MItem cur = it; cur != null && seen.add(cur.id); cur = cur.next == null ? null : byId.get(cur.next)) ch.add(cur);
+            out.add(ch);
+        }
+        for (MItem it : items) {   // замкнутые кольца (ошибка в связях) — показываем как есть
+            if (seen.contains(it.id)) continue;
+            List<MItem> ch = new ArrayList<>();
+            for (MItem cur = it; cur != null && seen.add(cur.id); cur = cur.next == null ? null : byId.get(cur.next)) ch.add(cur);
+            out.add(ch);
+        }
+        return out;
+    }
+
+    /** Меняет у предмета категорию (null — без категории). */
+    public static void setCat(Cfg cfg, String id, String cat) {
+        List<MItem> items = load(cfg);
+        for (MItem it : items) if (it.id.equals(id)) it.cat = cat;
+        save(cfg, items);
+    }
+
+    /** Задаёт, что получается после соединения (null — не задано). Связь «сам на себя» и кольца не допускаются. */
+    public static boolean setNext(Cfg cfg, String id, String next) {
+        List<MItem> items = load(cfg);
+        Map<String, MItem> byId = new HashMap<>();
+        for (MItem it : items) byId.put(it.id, it);
+        MItem from = byId.get(id);
+        if (from == null) return false;
+        if (next != null) {
+            if (!byId.containsKey(next) || next.equals(id)) return false;
+            Set<String> seen = new HashSet<>();
+            for (MItem cur = byId.get(next); cur != null && seen.add(cur.id); cur = cur.next == null ? null : byId.get(cur.next)) {
+                if (cur.id.equals(id)) return false;   // замкнулось бы кольцом
+            }
+        }
+        from.next = next;
+        save(cfg, items);
+        return true;
+    }
+
     /** Новый предмет с одним образцом. Возвращает его. */
     public static MItem addItem(Cfg cfg, String name, String mode, int[] sig) {
+        return addItem(cfg, name, mode, sig, null);
+    }
+
+    public static MItem addItem(Cfg cfg, String name, String mode, int[] sig, String cat) {
         List<MItem> items = load(cfg);
         int max = 0;
         for (MItem i : items) {
@@ -93,6 +257,7 @@ public final class Merge {
         it.id = "i" + (max + 1);
         it.name = name;
         it.mode = mode;
+        it.cat = cat;
         if (sig != null) it.sigs.add(sig);
         items.add(it);
         save(cfg, items);
@@ -123,18 +288,41 @@ public final class Merge {
         save(cfg, items);
     }
 
-    /** Сдвиг предмета в списке (приоритет): dir −1 — выше, +1 — ниже. */
+    /** Сдвиг предмета в приоритете внутри его категории: dir −1 — выше, +1 — ниже. */
     public static void move(Cfg cfg, String id, int dir) {
         List<MItem> items = load(cfg);
-        for (int i = 0; i < items.size(); i++) {
-            if (items.get(i).id.equals(id)) {
-                int j = i + dir;
-                if (j < 0 || j >= items.size()) return;
-                Collections.swap(items, i, j);
+        List<MItem> view = sorted(items, loadCats(cfg));
+        for (int i = 0; i < view.size(); i++) {
+            if (!view.get(i).id.equals(id)) continue;
+            String cat = view.get(i).cat;
+            int j = i + dir;
+            if (j < 0 || j >= view.size()) return;
+            MItem other = view.get(j);
+            boolean same = cat == null ? (other.cat == null || !hasCat(cfg, other.cat)) : cat.equals(other.cat);
+            if (!same) return;
+            Collections.swap(items, items.indexOf(view.get(i)), items.indexOf(other));
+            save(cfg, items);
+            return;
+        }
+    }
+
+    private static boolean hasCat(Cfg cfg, String id) {
+        for (Cat c : loadCats(cfg)) if (c.id.equals(id)) return true;
+        return false;
+    }
+
+    /** Убрать один вариант (образец) предмета; последний убрать нельзя. */
+    public static boolean removeSample(Cfg cfg, String id, int index) {
+        List<MItem> items = load(cfg);
+        for (MItem it : items) {
+            if (it.id.equals(id)) {
+                if (index < 0 || index >= it.sigs.size() || it.sigs.size() < 2) return false;
+                it.sigs.remove(index);
                 save(cfg, items);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     private static String str(Object o) { return o instanceof String && ((String) o).length() > 0 ? (String) o : null; }
@@ -357,6 +545,7 @@ public final class Merge {
         if (cells == null) return "Поле не задано.";
         if (f == null) return "Снимок экрана недоступен: включите захват экрана или используйте Android 11+.";
         List<MItem> items = load(cfg);
+        List<Cat> cats = loadCats(cfg);
         Scan sc = scan(f, cells, null, items);
         int cols = Math.max(1, Math.min(30, cfg.i("mCols")));
         StringBuilder b = new StringBuilder();
@@ -381,7 +570,8 @@ public final class Merge {
             for (Det x : sc.dets) if (x.it == it) n++;
             if (it.empty()) b.append("· ").append(it.name).append(" (пустая клетка)\n");
             else b.append(syms.charAt(Math.min(i, syms.length() - 1))).append(" ").append(it.name)
-                .append(it.merges() ? "" : " (не трогать)").append(": ").append(n).append(" шт.\n");
+                .append(it.merges() ? (canMerge(it, cats) ? "" : " (категория не соединяется)") : " (не трогать)")
+                .append(": ").append(n).append(" шт.\n");
         }
         b.append("\nЯчеек: ").append(sc.total).append(", опознано: ").append(sc.known()).append(", не опознано: ").append(sc.unknown);
         if (sc.masked > 0) b.append(", закрыто панелью: ").append(sc.masked);
@@ -390,7 +580,7 @@ public final class Merge {
             .append(", максимум ").append(String.format("%.1f", sc.maxDiff)).append(" (допуск ").append(Bot.trim(cfg.d("mTol"))).append(")\n");
         if (sc.unknown > 0) b.append("Ближайшая у неопознанных: ").append(String.format("%.1f", sc.minUnknown)).append("\n");
         Map<MItem, Integer> cnt = new HashMap<>();
-        for (Det x : sc.dets) if (x.it.merges()) cnt.put(x.it, cnt.containsKey(x.it) ? cnt.get(x.it) + 1 : 1);
+        for (Det x : sc.dets) if (canMerge(x.it, cats)) cnt.put(x.it, cnt.containsKey(x.it) ? cnt.get(x.it) + 1 : 1);
         int pairs = 0;
         for (Integer n : cnt.values()) pairs += n / 2;
         b.append("Пар для соединения: ").append(pairs);
@@ -413,6 +603,7 @@ public final class Merge {
     }
 
     private List<MItem> items = new ArrayList<>();
+    private List<Cat> cats = new ArrayList<>();
     private final List<Pend> pend = new ArrayList<>();
     private final Map<String, Long> blocked = new HashMap<>();
     private final Map<String, Integer> pairFails = new HashMap<>();
@@ -421,8 +612,10 @@ public final class Merge {
     private final Map<String, Integer> votes = new HashMap<>();
     private final Set<String> okEver = new HashSet<>();   // предметы, которые хоть раз успешно соединились
     private int merges, streak, failRecent, rtHold, rtDrag, rtGap, rtDelay;
-    private boolean noBatch;
-    private long lastSay, lastSeq = -1;
+    private boolean noBatch, healthy;
+    private int badField, rwSame;
+    private double rwX, rwY;
+    private long lastSay, lastSeq = -1, nextWin, rwFirst;
 
     /** Рабочие значения скорости (для тестов и статуса). */
     public int rtDrag() { return rtDrag; }
@@ -440,6 +633,11 @@ public final class Merge {
         noBatch = false;
         lastSay = 0;
         lastSeq = -1;
+        healthy = false;
+        badField = 0;
+        rwSame = 0;
+        rwFirst = 0;
+        nextWin = dev.now() + 10000;
         initRuntime();
     }
 
@@ -453,11 +651,16 @@ public final class Merge {
     }
 
     /** Что мешает запуску мерджа; null — всё готово. */
-    public String problem() {
+    public String problem() { return problem(false); }
+
+    /** sort — для упорядочивания достаточно любых известных предметов, соединяемые не обязательны. */
+    public String problem(boolean sort) {
         if (cfg.zone("mRegion") == null) return "Не задано поле мерджа. Откройте «Мердж» в приложении и обведите поле";
         int n = 0;
-        for (MItem it : load(cfg)) if (it.merges() && it.sigs.size() > 0) n++;
-        if (n == 0) return "Нет предметов для соединения. Откройте «Мердж» → «Снять поле» и добавьте предметы";
+        List<Cat> cs = loadCats(cfg);
+        for (MItem it : load(cfg)) if ((sort ? !it.empty() : canMerge(it, cs)) && it.sigs.size() > 0) n++;
+        if (n == 0) return sort ? "Нет известных предметов. Откройте «Мердж» → «Снять поле» и добавьте предметы"
+            : "Нет предметов для соединения. Откройте «Мердж» → «Снять поле» и добавьте предметы (и проверьте категории)";
         return null;
     }
 
@@ -494,29 +697,34 @@ public final class Merge {
     }
 
     // ----- порядок и выбор пар -----
+    private int catIndex(MItem it) {
+        if (it.cat != null) for (int i = 0; i < cats.size(); i++) if (cats.get(i).id.equals(it.cat)) return i;
+        return cats.size();
+    }
+
+    /** Приоритет соединения: категории по порядку, внутри — по списку или (стратегия «high/low») по уровню в цепочке. */
     private List<MItem> order() {
+        final List<MItem> view = sorted(items, cats);
         final List<MItem> l = new ArrayList<>();
-        for (MItem it : items) if (it.merges()) l.add(it);
+        for (MItem it : view) if (canMerge(it, cats)) l.add(it);
         String st = cfg.s("mStrategy");
         if (!"high".equals(st) && !"low".equals(st)) return l;
         // цепочки: предметы, связанные «следующим», образуют группу; группы — в порядке списка, внутри — по уровню
-        final Map<String, Integer> pos = new HashMap<>(), lvl = new HashMap<>(), grp = new HashMap<>();
+        final Map<String, Integer> pos = new HashMap<>(), lvl = chainLevels(items), grp = new HashMap<>();
         final Map<String, String> prev = new HashMap<>();
-        for (int i = 0; i < items.size(); i++) {
-            pos.put(items.get(i).id, i);
-            if (items.get(i).next != null) prev.put(items.get(i).next, items.get(i).id);
-        }
+        for (int i = 0; i < view.size(); i++) pos.put(view.get(i).id, i);
+        for (MItem it : items) if (it.next != null) prev.put(it.next, it.id);
         for (MItem it : items) {
-            int n = 0;
             String cur = it.id;
             Set<String> seen = new HashSet<>();
-            while (prev.containsKey(cur) && seen.add(cur)) { cur = prev.get(cur); n++; }
-            lvl.put(it.id, n);
+            while (prev.containsKey(cur) && seen.add(cur)) cur = prev.get(cur);
             grp.put(it.id, pos.containsKey(cur) ? pos.get(cur) : pos.get(it.id));
         }
         final boolean high = "high".equals(st);
         Collections.sort(l, new Comparator<MItem>() {
             @Override public int compare(MItem a, MItem b) {
+                int ca = catIndex(a), cb = catIndex(b);
+                if (ca != cb) return ca - cb;
                 int ga = grp.get(a.id), gb = grp.get(b.id);
                 if (ga != gb) return ga - gb;
                 int d = high ? lvl.get(b.id) - lvl.get(a.id) : lvl.get(a.id) - lvl.get(b.id);
@@ -574,20 +782,9 @@ public final class Merge {
     }
 
     // ----- запуск жестов -----
-    private void launch(List<Pair> ps, Frame f) {
-        int n = ps.size();
-        int[][] segs = new int[n][];
-        List<Pend> add = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            Pair p = ps.get(i);
-            segs[i] = new int[]{(int) Math.round(p.src.cell.cx), (int) Math.round(p.src.cell.cy),
-                                (int) Math.round(p.dst.cell.cx), (int) Math.round(p.dst.cell.cy)};
-            Pend e = new Pend();
-            e.p = p;
-            e.b0 = cellSig(f, p.src.cell);
-            e.b1 = cellSig(f, p.dst.cell);
-            add.add(e);
-        }
+    /** Все перетаскивания одной пачкой; если система пачку не принимает — по одному. */
+    private void sendDrags(int[][] segs) {
+        int n = segs.length;
         boolean ok = false;
         if (n > 1 && !noBatch) {
             ok = dev.dragBatch(segs, rtHold, rtDrag, rtGap);
@@ -602,6 +799,23 @@ public final class Merge {
                 if (i + 1 < n) bot.sleep(rtGap);
             }
         }
+    }
+
+    private void launch(List<Pair> ps, Frame f) {
+        int n = ps.size();
+        int[][] segs = new int[n][];
+        List<Pend> add = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Pair p = ps.get(i);
+            segs[i] = new int[]{(int) Math.round(p.src.cell.cx), (int) Math.round(p.src.cell.cy),
+                                (int) Math.round(p.dst.cell.cx), (int) Math.round(p.dst.cell.cy)};
+            Pend e = new Pend();
+            e.p = p;
+            e.b0 = cellSig(f, p.src.cell);
+            e.b1 = cellSig(f, p.dst.cell);
+            add.add(e);
+        }
+        sendDrags(segs);
         long end = dev.now();
         for (Pend e : add) {
             e.end = end;
@@ -727,16 +941,90 @@ public final class Merge {
         return false;
     }
 
+    // ----- окна с наградами -----
+    private static final Pattern BUY = Pattern.compile("КУПИТЬ|ПОКУП|ОПЛАТ|ЗВ[ЕЁ]ЗД|BUY|PAY|STARS|\\bTON\\b", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /**
+     * Закрывает окно награды «по виду»: жёлтая кнопка «Забрать» или белый крестик. band — только нижняя полоса (быстро).
+     * Кнопки с надписью про покупку не нажимаются; если одно и то же место нажато больше 4 раз за 30 с — пауза (что-то не так).
+     */
+    boolean rewardClick(Frame f, boolean band) {
+        if (f == null || !cfg.b("mRewardAuto")) return false;
+        Rewards.Hit h;
+        try {
+            h = Rewards.find(f, band);
+        } catch (RuntimeException e) {
+            dev.log("merge", "поиск награды: " + e);
+            return false;
+        }
+        if (h == null) return false;
+        if (h.button) {
+            try {
+                List<Item> buy = dev.scan(BUY, 40, new Zone(h.x - h.w / 2 - 12, h.y - h.h / 2 - 12, h.x + h.w / 2 + 12, h.y + h.h / 2 + 12), false);
+                if (buy != null && !buy.isEmpty()) {
+                    dev.log("merge", "жёлтая кнопка «" + buy.get(0).t + "» — это покупка, не нажимаю");
+                    return false;
+                }
+            } catch (Types.Stopped e) {
+                throw e;
+            } catch (RuntimeException e) {
+                dev.log("merge", "проверка надписи кнопки: " + e);
+            }
+        }
+        long now = dev.now();
+        if (now - rwFirst > 30000 || Math.hypot(h.x - rwX, h.y - rwY) > Math.max(16, Math.min(h.w, 80))) {
+            rwFirst = now;
+            rwSame = 0;
+        }
+        rwX = h.x;
+        rwY = h.y;
+        if (++rwSame > 4) {
+            rwSame = 0;
+            rwFirst = 0;
+            bot.autoPause("reward", "окно награды не закрывается — нажмите «Забрать» сами и продолжите");
+            return true;
+        }
+        bot.say(h.button ? "🎁 Забираю награду…" : "✖ Закрываю окно…");
+        dev.log("merge", (h.button ? "кнопка награды" : "крестик") + " в " + Math.round(h.x) + "," + Math.round(h.y));
+        dev.tap((int) Math.round(h.x), (int) Math.round(h.y), 60);
+        bot.stats.wins++;
+        bot.sleep(600);
+        return true;
+    }
+
+    /**
+     * Следит за полем: если оно перестало узнаваться — закрывает окна (награды, потом текстовые), иначе пауза;
+     * время от времени проверяет окна и просто так. true — было действие/пауза, кадр устарел.
+     */
+    private boolean watchField(Frame f, Scan sc, boolean pendEmpty) {
+        if (cfg.b("mGuardField")) {
+            int free = sc.total - sc.busy - sc.masked;
+            if (free <= 0 || sc.known() >= free * 0.3) { healthy = true; badField = 0; }
+            else if (healthy && ++badField >= 3) {
+                badField = 0;
+                if (rewardClick(f, false) || windowsClosed()) return true;
+                healthy = false;
+                bot.autoPause("field", "поле не распознаётся — возможно, всплыло окно или поле сдвинулось");
+                return true;
+            }
+        }
+        if (cfg.b("mWinCheck") && pendEmpty && dev.now() >= nextWin) {
+            nextWin = dev.now() + (long) (Math.max(2, cfg.d("mWinEvery")) * 1000);
+            if (rewardClick(f, true) || windowsClosed()) return true;
+        }
+        return false;
+    }
+
     /** Основной цикл режима «Мердж». */
     public void body() {
         reset();
         items = load(cfg);
+        cats = loadCats(cfg);
         String p = problem();
         if (p != null) { bot.stop(p); bot.toast(p); return; }
         Set<Integer> busy = new HashSet<>();
-        int grabFail = 0, badField = 0, idleN = 0;
-        boolean healthy = false;
-        long idleSince = 0, nextWin = dev.now() + 10000;
+        int grabFail = 0, idleN = 0;
+        long idleSince = 0;
         bot.say("🧩 Мердж: запуск…" + bot.stopSummary());
         bot.sleep(300);
         while (bot.isRunning()) {
@@ -758,22 +1046,8 @@ public final class Merge {
             for (Pend e : pend) { busy.add(e.p.src.cell.idx); busy.add(e.p.dst.cell.idx); }
             Scan sc = scan(f, cells, busy, items);
 
-            // поле перестало распознаваться: окно, акция, чужой экран
-            if (cfg.b("mGuardField")) {
-                int free = sc.total - sc.busy - sc.masked;
-                if (free <= 0 || sc.known() >= free * 0.3) { healthy = true; badField = 0; }
-                else if (healthy && ++badField >= 3) {
-                    if (windowsClosed()) { badField = 0; continue; }
-                    healthy = false;
-                    badField = 0;
-                    bot.autoPause("field", "поле не распознаётся — возможно, всплыло окно или поле сдвинулось");
-                    continue;
-                }
-            }
-            if (cfg.b("mWinCheck") && dev.now() >= nextWin) {
-                nextWin = dev.now() + 10000;
-                if (pend.isEmpty() && windowsClosed()) continue;
-            }
+            // поле перестало распознаваться (окно, акция, чужой экран) и периодическая проверка окон
+            if (watchField(f, sc, pend.isEmpty())) continue;
             why = stopWhy(sc);
             if (why != null) { bot.autoStop(why); break; }
 
@@ -808,6 +1082,148 @@ public final class Merge {
             for (Pair q : ps) { if (nm.length() > 0) nm.append(", "); nm.append("«").append(q.it.name).append("»"); }
             say("🧩 Соединяю " + nm + "…\nвсего: " + merges + (pend.size() > 0 ? " (в процессе " + pend.size() + ")" : "") + bot.stopSummary(), true);
             launch(ps, f);
+            bot.sleep(Math.max(0, rtDelay));
+        }
+    }
+
+    // ---------- упорядочивание поля ----------
+    /** Место предмета в упорядоченном поле: сначала «не трогать», потом соединяемые по категориям, внутри — по уровню цепочки. */
+    private Map<String, Integer> sortRanks() {
+        final List<MItem> view = sorted(items, cats);
+        final Map<String, Integer> pos = new HashMap<>(), lvl = chainLevels(items);
+        for (int i = 0; i < view.size(); i++) pos.put(view.get(i).id, i);
+        final boolean low = "low".equals(cfg.s("mStrategy"));
+        List<MItem> l = new ArrayList<>(view);
+        Collections.sort(l, new Comparator<MItem>() {
+            @Override public int compare(MItem a, MItem b) {
+                boolean ma = canMerge(a, cats), mb = canMerge(b, cats);
+                if (ma != mb) return ma ? 1 : -1;
+                if (ma) {
+                    int ca = catIndex(a), cb = catIndex(b);
+                    if (ca != cb) return ca - cb;
+                    int d = low ? lvl.get(a.id) - lvl.get(b.id) : lvl.get(b.id) - lvl.get(a.id);
+                    if (d != 0) return d;
+                }
+                return pos.get(a.id) - pos.get(b.id);
+            }
+        });
+        Map<String, Integer> rank = new HashMap<>();
+        for (int i = 0; i < l.size(); i++) rank.put(l.get(i).id, i);
+        return rank;
+    }
+
+    /** Ждёт, пока ячейки после перестановки успокоятся (анимация), но не дольше двух «mWait». */
+    private void waitSteady(List<Cell> involved, int[][] before) {
+        long start = dev.now(), settle = Math.max(50, cfg.l("mSettle")), wait = Math.max(300, cfg.l("mWait"));
+        double cellTol = cfg.d("mCellTol"), steadyTol = Math.max(4, cellTol * 0.5);
+        int[][] last = null;
+        long lastChange = start;
+        boolean changed = false;
+        while (bot.isRunning()) {
+            bot.sleep(50);
+            Frame g = dev.frame();
+            long now = dev.now();
+            if (g != null) {
+                int[][] cur = new int[involved.size()][];
+                for (int i = 0; i < cur.length; i++) cur[i] = cellSig(g, involved.get(i));
+                for (int i = 0; i < cur.length; i++) if (diff(before[i], cur[i]) > cellTol) changed = true;
+                if (last == null) lastChange = now;
+                else for (int i = 0; i < cur.length; i++) if (diff(last[i], cur[i]) > steadyTol) { lastChange = now; break; }
+                last = cur;
+            }
+            if (changed && now - lastChange >= settle) return;
+            if (!changed && now - start > wait) return;
+            if (now - start > wait * 2) return;
+        }
+    }
+
+    /**
+     * Режим «Упорядочить поле»: занятые ячейки переставляются так, чтобы одинаковые предметы стояли рядом, а порядок
+     * шёл по категориям и уровням. Игра при перетаскивании на другой предмет меняет их местами — этим и пользуемся.
+     */
+    public void sortBody() {
+        reset();
+        items = load(cfg);
+        cats = loadCats(cfg);
+        String p = problem(true);
+        if (p != null) { bot.stop(p); bot.toast(p); return; }
+        final Map<String, Integer> rank = sortRanks();
+        final int MAX = 300;
+        int grabFail = 0, failRounds = 0, lastBad = Integer.MAX_VALUE, moves = 0;
+        bot.say("🧹 Упорядочиваю поле…" + bot.stopSummary());
+        bot.sleep(300);
+        while (bot.isRunning()) {
+            if (!bot.waitIfPaused()) break;
+            if (bot.guardCheck(1500)) continue;
+            String why = bot.stopReason();
+            if (why != null) { bot.autoStop(why); break; }
+            Frame f = grab();
+            if (f == null) {
+                if (++grabFail >= 3) { grabFail = 0; bot.autoPause("app", "нет снимков экрана — нужен захват экрана"); }
+                bot.sleep(600);
+                continue;
+            }
+            grabFail = 0;
+            List<Cell> cells = cells();
+            Scan sc = scan(f, cells, null, items);
+            if (watchField(f, sc, true)) continue;
+
+            final List<Det> dets = sc.dets;   // в порядке ячеек
+            int n = dets.size();
+            final MItem[] cur = new MItem[n];
+            MItem[] want = new MItem[n];
+            for (int i = 0; i < n; i++) { cur[i] = dets.get(i).it; want[i] = cur[i]; }
+            java.util.Arrays.sort(want, new Comparator<MItem>() {   // сортировка устойчива: одинаковые не путаются
+                @Override public int compare(MItem a, MItem b) { return rank.get(a.id) - rank.get(b.id); }
+            });
+            int bad = 0;
+            for (int i = 0; i < n; i++) if (cur[i] != want[i]) bad++;
+            if (bad == 0) {
+                bot.autoStop("поле упорядочено (перестановок: " + moves + (sc.unknown > 0 ? ", не опознано ячеек: " + sc.unknown : "") + ")");
+                break;
+            }
+            if (bad >= lastBad) {
+                if (++failRounds >= 3) {
+                    bot.autoStop("перестановки не проходят — проверьте поле и сетку (осталось не на месте: " + bad + ")");
+                    break;
+                }
+            } else {
+                failRounds = 0;
+            }
+            lastBad = bad;
+            if (moves >= MAX) { bot.autoStop("сделано " + MAX + " перестановок — на сегодня хватит (не на месте: " + bad + ")"); break; }
+
+            // план: на каждое неверное место ставим нужный предмет из другой неверной ячейки; ячейка — в пачке один раз
+            int limit = Math.max(1, Math.min(6, cfg.i("mMulti")));
+            Set<Integer> used = new HashSet<>();
+            List<int[]> segs = new ArrayList<>();
+            List<Cell> involved = new ArrayList<>();
+            for (int k = 0; k < n && segs.size() < limit && moves + segs.size() < MAX; k++) {
+                if (cur[k] == want[k] || used.contains(k)) continue;
+                int j = -1;
+                for (int q = k + 1; q < n && j < 0; q++) if (!used.contains(q) && cur[q] == want[k] && cur[q] != want[q]) j = q;
+                for (int q = 0; q < k && j < 0; q++) if (!used.contains(q) && cur[q] == want[k] && cur[q] != want[q]) j = q;
+                if (j < 0) continue;
+                Cell a = dets.get(j).cell, b = dets.get(k).cell;
+                segs.add(new int[]{(int) Math.round(a.cx), (int) Math.round(a.cy), (int) Math.round(b.cx), (int) Math.round(b.cy)});
+                involved.add(a);
+                involved.add(b);
+                used.add(k);
+                used.add(j);
+                MItem t = cur[k]; cur[k] = cur[j]; cur[j] = t;
+            }
+            if (segs.isEmpty()) {
+                if (++failRounds >= 3) { bot.autoStop("не удаётся упорядочить поле (не на месте: " + bad + ")"); break; }
+                bot.sleepChecked(600);
+                continue;
+            }
+            int[][] before = new int[involved.size()][];
+            for (int i = 0; i < before.length; i++) before[i] = cellSig(f, involved.get(i));
+            say("🧹 Меняю местами: " + segs.size() + " · не на месте: " + bad + " · всего: " + moves + bot.stopSummary(), true);
+            sendDrags(segs.toArray(new int[0][]));
+            moves += segs.size();
+            bot.stats.swaps += segs.size();
+            waitSteady(involved, before);
             bot.sleep(Math.max(0, rtDelay));
         }
     }

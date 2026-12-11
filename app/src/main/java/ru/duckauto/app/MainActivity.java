@@ -129,6 +129,9 @@ public final class MainActivity extends Activity {
         c3.addView(Ui.button(this, "🧩  Мердж", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.MERGE); }
         }));
+        c3.addView(Ui.button(this, "🧹  Упорядочить поле мерджа", Ui.GREEN, new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(Bot.SORT); }
+        }));
         c3.addView(Ui.button(this, "🧩  Настроить мердж: поле и предметы", Ui.BLUE, new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, MergeActivity.class)); }
         }));
@@ -205,6 +208,7 @@ public final class MainActivity extends Activity {
                 .append(", накормлено ").append(s.fed).append(", пропущено ").append(s.skipped + s.expensive + s.sale + s.breed);
             if (s.adsClaimed > 0) { if (b.length() > 0) b.append('\n'); b.append("Наград за рекламу: ").append(s.adsClaimed); }
             if (s.merges > 0) { if (b.length() > 0) b.append('\n'); b.append("Соединений в мердже: ").append(s.merges); }
+            if (s.swaps > 0) { if (b.length() > 0) b.append('\n'); b.append("Перестановок на поле: ").append(s.swaps); }
             if (b.length() > 0) b.append('\n');
             b.append("За всё время: кликов ").append(cfg.l("totalClicks")).append(", реклам ").append(cfg.l("totalAds"));
             tvStats.setText(b.toString());
@@ -230,7 +234,7 @@ public final class MainActivity extends Activity {
         }
         String p = e.problem(mode);
         if (p != null) {
-            if (Bot.MERGE.equals(mode)) {
+            if (Bot.MERGE.equals(mode) || Bot.SORT.equals(mode)) {
                 final String msg = p;
                 new AlertDialog.Builder(this).setTitle("Нужна настройка").setMessage(msg)
                     .setPositiveButton("Настроить мердж", new DialogInterface.OnClickListener() {
@@ -244,7 +248,7 @@ public final class MainActivity extends Activity {
         String pkg = cfg.s("gamePkg");
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
         String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»."
-            : Bot.MERGE.equals(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
+            : Bot.MERGE.equals(mode) || Bot.SORT.equals(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
             : "Откройте экран кормления уток — бот начнёт через пару секунд.";
         Toast.makeText(this, hint, Toast.LENGTH_LONG).show();
         if (launch != null) {

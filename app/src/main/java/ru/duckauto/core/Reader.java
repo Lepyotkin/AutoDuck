@@ -14,6 +14,7 @@ public final class Reader {
     public static final class State {
         public boolean popup, busy, sale, breed, locked, feed, xl;
         public String win;          // id окна награды или null
+        public String busyText;     // какая надпись сочтена признаком «занята» (для журнала)
         public Double price;        // цена кормления или null
         public Integer level;
         public String rarity;
@@ -33,6 +34,23 @@ public final class Reader {
     public final java.util.Set<String> ignoredWin = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
 
     public int lastScanMs, lastScans;
+
+    private String busyRaw;
+    private java.util.regex.Pattern busyRe = Patterns.BUSY;
+
+    /** Признак «утка занята»: из настройки busyWords; если она пуста или это не выражение — прежнее значение. */
+    private java.util.regex.Pattern busyPattern() {
+        String w = cfg.s("busyWords");
+        if (w == null) w = "";
+        if (!w.equals(busyRaw)) {
+            busyRaw = w;
+            busyRe = Patterns.BUSY;
+            if (w.trim().length() > 0) {
+                try { busyRe = java.util.regex.Pattern.compile(w.trim().toUpperCase(Locale.ROOT)); } catch (RuntimeException e) { /* остаётся прежнее */ }
+            } else busyRe = null;   // пусто — «занята» не определяем вообще
+        }
+        return busyRe;
+    }
 
     public Reader(Device dev, Cfg cfg) {
         this.dev = dev;
@@ -96,7 +114,11 @@ public final class Reader {
             }
             if (!inCenter(it)) continue;   // соседние карточки по краям не считаем
             if (Patterns.LOCKED.matcher(T).find()) s.locked = true;
-            if (Patterns.BUSY.matcher(T).find()) s.busy = true;
+            java.util.regex.Pattern bz = busyPattern();
+            if (bz != null && bz.matcher(T).find()) {
+                s.busy = true;
+                if (s.busyText == null) s.busyText = it.t.length() > 60 ? it.t.substring(0, 60) : it.t;
+            }
             if (Patterns.SALE.matcher(T).find()) s.sale = true;
             if (Patterns.BREED.matcher(T).find()) s.breed = true;
             if (Patterns.FEED.matcher(T).find()) s.feed = true;
@@ -136,7 +158,7 @@ public final class Reader {
         if (s.sale) return "на продаже";
         if (s.breed) return "готова к разведению";
         String d = (s.rarity == null ? "?" : s.rarity) + " LVL " + (s.level == null ? "?" : String.valueOf(s.level)) + (s.xl ? " XL" : "");
-        return s.busy ? d + ", занята" : d;
+        return s.busy ? d + ", занята" + (s.busyText != null ? " по надписи «" + s.busyText + "»" : "") : d;
     }
 
     // ---------- получение состояния ----------

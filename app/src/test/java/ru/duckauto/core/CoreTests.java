@@ -100,6 +100,19 @@ public class CoreTests {
         eq("{\"a\":1}", Json.stringify(Json.parseObject("{ \"a\" : 1 }")), "stringify");
     }
 
+    static void busyWords() {
+        int normal = oneDuck(new Duck("COMMON", 2).kind("busy"), null);
+        eq(1, normal, "по умолчанию надпись «занята с другой» распознаётся: 1 клик");
+        int other = oneDuck(new Duck("COMMON", 2).kind("busy"), c -> c.set("busyWords", "ВЫГУЛ|ОТДЫХ"));
+        check(other > 1, "своё слово не совпало — утка не считается занятой: " + other);
+        int off = oneDuck(new Duck("COMMON", 2).kind("busy"), c -> c.set("busyWords", ""));
+        check(off > 1, "пустая настройка — «занята» не определяется: " + off);
+        int bad = oneDuck(new Duck("COMMON", 2).kind("busy"), c -> c.set("busyWords", "(["));
+        eq(1, bad, "битое выражение — берётся значение по умолчанию");
+        int mine = oneDuck(new Duck("COMMON", 2).kind("busy"), c -> c.set("busyWords", "С ДРУГОЙ УТКОЙ"));
+        eq(1, mine, "своё слово, которое подходит");
+    }
+
     static void feedPass() {
         SimDevice sim = new SimDevice()
             .add(new Duck("COMMON", 1).price(5))                              // 0: 100 кликов
@@ -439,6 +452,14 @@ public class CoreTests {
         run("Мердж: нет снимков экрана", MergeTests::noFrames);
         run("Мердж: бот сам выучивает цепочки", MergeTests::learnChain);
         run("Мердж: пауза и остановка в потоке", () -> MergeTests.threadsAndStop());
+        run("Мердж: категории, цепочки, варианты (данные)", MergeTests::categoriesApi);
+        run("Мердж: приоритет и запрет по категориям", MergeTests::categoryPriorityRun);
+        run("Мердж: несколько видов одного предмета", MergeTests::variantsOfItem);
+        run("Упорядочивание поля", MergeTests::sortField);
+        run("Упорядочивание: по категориям", MergeTests::sortByCategories);
+        run("Упорядочивание: потерянные жесты", MergeTests::sortLostGestures);
+        run("Мердж: окна наград", MergeTests::rewardWindows);
+        run("Кормление: слова «занята» настраиваются", CoreTests::busyWords);
         System.out.println();
         System.out.println(fails == 0 ? "Все проверки пройдены: " + checks : "ПРОВАЛЕНО: " + fails + " из " + checks);
         System.exit(fails == 0 ? 0 : 1);

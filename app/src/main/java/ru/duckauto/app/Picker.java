@@ -5,13 +5,18 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -21,7 +26,7 @@ import android.widget.TextView;
  */
 final class Picker {
     interface Result {
-        /** Доли экрана: для точки {x, y}, для зоны {x1, y1, x2, y2}; null — отмена. */
+        /** Доли экрана: для точки {x, y}, для зоны {x1, y1, x2, y2} (+ {rows, cols}, если у зоны есть сетка); null — отмена. */
         void done(double[] v);
     }
 
@@ -35,9 +40,29 @@ final class Picker {
         this.wm = (WindowManager) svc.getSystemService(Context.WINDOW_SERVICE);
     }
 
-    void pickPoint(String hint, Result r) { start(hint, false, r); }
+    void pickPoint(final String hint, final Result r) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                removeViews();
+                showBannerPoint(hint, r);
+            }
+        });
+    }
 
-    void pickZone(String hint, Result r) { start(hint, true, r); }
+    void pickZone(String hint, Result r) { zone(hint, null, null, r); }
+
+    /**
+     * Зона с подгонкой по пикселям. init — текущая зона (доли экрана) или null: тогда сначала её надо обвести.
+     * grid — {строк, столбцов} для поля мерджа: на подгонке рисуется сетка, её можно менять. Результат: {x1, y1, x2, y2[, rows, cols]}.
+     */
+    void zone(final String hint, final double[] init, final int[] grid, final Result res) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                removeViews();
+                showBanner(hint, init, grid, res);
+            }
+        });
+    }
 
     /** Подсказка с одной кнопкой: после нажатия подсказка убирается и приходит {1}. Нужна, чтобы снять экран без подсказки. */
     void confirm(final String hint, final String label, final Result res) {
@@ -78,15 +103,13 @@ final class Picker {
                 removeViews();
                 final DisplayMetrics dm = new DisplayMetrics();
                 wm.getDefaultDisplay().getRealMetrics(dm);
+                final float d = dm.density;
                 final View v = new View(svc) {
                     final Paint p = new Paint();
                     @Override protected void onDraw(Canvas c) {
-                        p.setColor(0xFFFFEB3B);
-                        p.setStrokeWidth(4);
-                        float x1 = (float) (z[0] * dm.widthPixels), y1 = (float) (z[1] * dm.heightPixels);
-                        float x2 = (float) (z[2] * dm.widthPixels), y2 = (float) (z[3] * dm.heightPixels);
-                        for (int i = 0; i <= cols; i++) { float x = x1 + (x2 - x1) * i / cols; c.drawLine(x, y1, x, y2, p); }
-                        for (int j = 0; j <= rows; j++) { float y = y1 + (y2 - y1) * j / rows; c.drawLine(x1, y, x2, y, p); }
+                        toScreen(this, c);
+                        drawZone(c, p, (float) (z[0] * dm.widthPixels), (float) (z[1] * dm.heightPixels),
+                            (float) (z[2] * dm.widthPixels), (float) (z[3] * dm.heightPixels), rows, cols, 0, d);
                     }
                 };
                 int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -94,6 +117,7 @@ final class Picker {
                 final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+                cutout(lp);
                 try { wm.addView(v, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать сетку: " + e); return; }
                 main.postDelayed(new Runnable() {
                     @Override public void run() { try { wm.removeView(v); } catch (RuntimeException e) { /* уже убрано */ } }
@@ -113,23 +137,59 @@ final class Picker {
         if (layer != null) { try { wm.removeView(layer); } catch (RuntimeException e) { /* нет */ } layer = null; }
     }
 
-    private void start(final String hint, final boolean zone, final Result res) {
-        main.post(new Runnable() {
-            @Override public void run() {
-                removeViews();
-                showBanner(hint, zone, res);
-            }
-        });
-    }
-
     private WindowManager.LayoutParams params(boolean touchable) {
         int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
         if (!touchable) flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
-        return new WindowManager.LayoutParams(
-            touchable ? WindowManager.LayoutParams.MATCH_PARENT : WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
             touchable ? WindowManager.LayoutParams.MATCH_PARENT : WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+        cutout(lp);
+        return lp;
+    }
+
+    /** Окно поверх выреза экрана: иначе его начало сдвинуто относительно экрана, и нарисованное «уезжает» от пальца. */
+    private static void cutout(WindowManager.LayoutParams lp) {
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = 0;
+        lp.y = 0;
+        if (Build.VERSION.SDK_INT >= 30) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        else if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+    }
+
+    /** Переводит рисование в координаты экрана: касания (getRawX/Y), размеры и рисунок теперь в одной системе. */
+    private static void toScreen(View v, Canvas c) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        c.translate(-loc[0], -loc[1]);
+    }
+
+    /** Рамка с тёмной подложкой: видна на любом фоне. */
+    private static void halo(Canvas c, float x1, float y1, float x2, float y2, Paint p, int color, float w) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(0xCC000000);
+        p.setStrokeWidth(w + 3);
+        c.drawLine(x1, y1, x2, y2, p);
+        p.setColor(color);
+        p.setStrokeWidth(w);
+        c.drawLine(x1, y1, x2, y2, p);
+    }
+
+    /** Рамка зоны с сеткой. sel: 1 лево, 2 право, 3 верх, 4 низ — подсвечивается. */
+    static void drawZone(Canvas c, Paint p, float x1, float y1, float x2, float y2, int rows, int cols, int sel, float d) {
+        if (rows > 0 && cols > 0) {
+            for (int i = 1; i < cols; i++) { float x = x1 + (x2 - x1) * i / cols; halo(c, x, y1, x, y2, p, 0xFFFFEB3B, 1.5f); }
+            for (int j = 1; j < rows; j++) { float y = y1 + (y2 - y1) * j / rows; halo(c, x1, y, x2, y, p, 0xFFFFEB3B, 1.5f); }
+        }
+        float w = 2.5f;
+        halo(c, x1, y1, x2, y1, p, sel == 3 ? 0xFFFF9100 : 0xFF00E676, sel == 3 ? 5 : w);
+        halo(c, x1, y2, x2, y2, p, sel == 4 ? 0xFFFF9100 : 0xFF00E676, sel == 4 ? 5 : w);
+        halo(c, x1, y1, x1, y2, p, sel == 1 ? 0xFFFF9100 : 0xFF00E676, sel == 1 ? 5 : w);
+        halo(c, x2, y1, x2, y2, p, sel == 2 ? 0xFFFF9100 : 0xFF00E676, sel == 2 ? 5 : w);
+        float t = 10 * d;   // засечки по углам — видно, где именно угол
+        halo(c, x1 - t, y1, x1 + t, y1, p, 0xFFFFFFFF, 1.5f); halo(c, x1, y1 - t, x1, y1 + t, p, 0xFFFFFFFF, 1.5f);
+        halo(c, x2 - t, y2, x2 + t, y2, p, 0xFFFFFFFF, 1.5f); halo(c, x2, y2 - t, x2, y2 + t, p, 0xFFFFFFFF, 1.5f);
     }
 
     private TextView btn(String t, int bg, View.OnClickListener l) {
@@ -148,7 +208,49 @@ final class Picker {
         return v;
     }
 
-    private void showBanner(String hint, final boolean zone, final Result res) {
+    private void showBanner(final String hint, final double[] init, final int[] grid, final Result res) {
+        float d = svc.getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(svc);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xF0202028);
+        box.setPadding((int) (12 * d), (int) (36 * d), (int) (12 * d), (int) (8 * d));
+        TextView t = new TextView(svc);
+        t.setText(hint + "\n\nОткройте нужный экран игры и нажмите кнопку ниже."
+            + (init != null ? "\nТекущая зона покажется рамкой — её можно подвинуть и растянуть по пикселям." : ""));
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(14);
+        box.addView(t);
+        LinearLayout row = new LinearLayout(svc);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final Result afterDraw = new Result() {
+            @Override public void done(double[] v) {
+                if (v == null) { res.done(null); return; }
+                showAdjust(hint, v, grid, res);
+            }
+        };
+        if (init != null) {
+            row.addView(btn("Подправить", 0xFF2E7D32, new View.OnClickListener() {
+                @Override public void onClick(View v) { showAdjust(hint, init, grid, res); }
+            }));
+            row.addView(btn("Обвести заново", 0xFF37474F, new View.OnClickListener() {
+                @Override public void onClick(View v) { showLayer(true, afterDraw); }
+            }));
+        } else {
+            row.addView(btn("Выбрать", 0xFF2E7D32, new View.OnClickListener() {
+                @Override public void onClick(View v) { showLayer(true, afterDraw); }
+            }));
+        }
+        row.addView(btn("Отмена", 0xFF555566, new View.OnClickListener() {
+            @Override public void onClick(View v) { removeViews(); res.done(null); }
+        }));
+        box.addView(row);
+        banner = box;
+        WindowManager.LayoutParams lp = params(false);
+        lp.gravity = Gravity.TOP;
+        try { wm.addView(banner, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать подсказку: " + e); banner = null; res.done(null); }
+    }
+
+    private void showBannerPoint(String hint, final Result res) {
         float d = svc.getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(svc);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -162,7 +264,7 @@ final class Picker {
         LinearLayout row = new LinearLayout(svc);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.addView(btn("Выбрать", 0xFF2E7D32, new View.OnClickListener() {
-            @Override public void onClick(View v) { showLayer(zone, res); }
+            @Override public void onClick(View v) { showLayer(false, res); }
         }));
         row.addView(btn("Отмена", 0xFF555566, new View.OnClickListener() {
             @Override public void onClick(View v) { removeViews(); res.done(null); }
@@ -180,6 +282,354 @@ final class Picker {
         wm.getDefaultDisplay().getRealMetrics(dm);
         layer = new PickView(svc, zone, dm, res);
         try { wm.addView(layer, params(true)); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать слой: " + e); layer = null; res.done(null); }
+    }
+
+    // ---------- подгонка по пикселям ----------
+    private void showAdjust(String hint, double[] zone, int[] grid, Result res) {
+        removeViews();
+        final DisplayMetrics dm = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(dm);
+        layer = new Adjust(svc, dm, zone, grid, hint, res);
+        WindowManager.LayoutParams lp = params(true);
+        try { wm.addView(layer, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать подгонку: " + e); layer = null; res.done(null); }
+    }
+
+    /**
+     * Рамка зоны (и сетка) поверх игры и панель со стрелками: выбираем, что двигать (всё / левый / правый / верхний /
+     * нижний край), шаг в пикселях и жмём стрелки — удержание повторяет. Панель можно перетащить за заголовок или свернуть.
+     */
+    private final class Adjust extends FrameLayout {
+        private final DisplayMetrics dm;
+        private final float d;
+        private final Result res;
+        private final float[] z = new float[4];     // x1, y1, x2, y2 в пикселях экрана
+        private int rows, cols, sel, step = 5;
+        private final boolean hasGrid;
+        private final DrawView draw;
+        private final LinearLayout panel, body;
+        private final TextView info, rowsText, colsText;
+        private final TextView[] chips = new TextView[5], steps = new TextView[3];
+        private final TextView up, down, left, right;
+        private final String hint;
+
+        Adjust(Context c, DisplayMetrics dm, double[] zone, int[] grid, String hint, Result res) {
+            super(c);
+            this.dm = dm;
+            this.d = dm.density;
+            this.res = res;
+            this.hint = hint;
+            z[0] = (float) (zone[0] * dm.widthPixels);
+            z[1] = (float) (zone[1] * dm.heightPixels);
+            z[2] = (float) (zone[2] * dm.widthPixels);
+            z[3] = (float) (zone[3] * dm.heightPixels);
+            hasGrid = grid != null;
+            rows = hasGrid ? Math.max(1, grid[0]) : 0;
+            cols = hasGrid ? Math.max(1, grid[1]) : 0;
+            draw = new DrawView(c);
+            addView(draw, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            panel = new LinearLayout(c);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xEE1B1B24);
+            bg.setCornerRadius(14 * d);
+            bg.setStroke((int) Math.max(1, d), 0xFF4A4A5A);
+            panel.setBackground(bg);
+            panel.setPadding(i(8), i(4), i(8), i(8));
+
+            // заголовок: за него панель перетаскивается
+            LinearLayout head = new LinearLayout(c);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = label("✥  Подгонка зоны  (тяните за заголовок)", 13, 0xFFB0BEC5);
+            head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            final TextView fold = label("▾", 22, Color.WHITE);
+            fold.setPadding(i(14), i(2), i(6), i(2));
+            head.addView(fold);
+            panel.addView(head);
+            installDrag(head);
+
+            body = new LinearLayout(c);
+            body.setOrientation(LinearLayout.VERTICAL);
+            panel.addView(body);
+            fold.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean show = body.getVisibility() != View.VISIBLE;
+                    body.setVisibility(show ? View.VISIBLE : View.GONE);
+                    fold.setText(show ? "▾" : "▴");
+                }
+            });
+
+            info = label("", 13, 0xFFFFF59D);
+            info.setTypeface(Typeface.MONOSPACE);
+            body.addView(info);
+
+            // что двигаем
+            LinearLayout chipRow = new LinearLayout(c);
+            chipRow.setOrientation(LinearLayout.HORIZONTAL);
+            String[] names = {"Всё", "◀ Лево", "Право ▶", "▲ Верх", "Низ ▼"};
+            for (int k = 0; k < 5; k++) {
+                final int kk = k;
+                chips[k] = chip(names[k], new OnClickListener() { @Override public void onClick(View v) { sel = kk; refresh(); } });
+                chipRow.addView(chips[k]);
+            }
+            body.addView(chipRow);
+
+            // стрелки + шаг + сетка
+            LinearLayout mid = new LinearLayout(c);
+            mid.setOrientation(LinearLayout.HORIZONTAL);
+            mid.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout cross = new LinearLayout(c);
+            cross.setOrientation(LinearLayout.VERTICAL);
+            up = arrow("▲", 0, -1);
+            down = arrow("▼", 0, 1);
+            left = arrow("◀", -1, 0);
+            right = arrow("▶", 1, 0);
+            cross.addView(up, arrowLp());
+            LinearLayout lr = new LinearLayout(c);
+            lr.setOrientation(LinearLayout.HORIZONTAL);
+            lr.addView(left, arrowLp());
+            View gap = new View(c);
+            lr.addView(gap, new LinearLayout.LayoutParams(i(10), i(10)));
+            lr.addView(right, arrowLp());
+            cross.addView(lr);
+            cross.addView(down, arrowLp());
+            ((LinearLayout.LayoutParams) up.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+            ((LinearLayout.LayoutParams) down.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+            mid.addView(cross);
+
+            LinearLayout side = new LinearLayout(c);
+            side.setOrientation(LinearLayout.VERTICAL);
+            side.setPadding(i(10), 0, 0, 0);
+            side.addView(label("Шаг, px", 12, 0xFFB0BEC5));
+            LinearLayout stepRow = new LinearLayout(c);
+            stepRow.setOrientation(LinearLayout.HORIZONTAL);
+            final int[] sv = {1, 5, 20};
+            for (int k = 0; k < 3; k++) {
+                final int v = sv[k], kk = k;
+                steps[k] = chip(String.valueOf(v), new OnClickListener() { @Override public void onClick(View x) { step = v; refresh(); } });
+                stepRow.addView(steps[k]);
+            }
+            side.addView(stepRow);
+            if (hasGrid) {
+                rowsText = label("", 15, Color.WHITE);
+                colsText = label("", 15, Color.WHITE);
+                side.addView(stepper("Строк", rowsText, true));
+                side.addView(stepper("Столбцов", colsText, false));
+            } else {
+                rowsText = colsText = null;
+            }
+            mid.addView(side, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            body.addView(mid);
+
+            // кнопки
+            LinearLayout act = new LinearLayout(c);
+            act.setOrientation(LinearLayout.HORIZONTAL);
+            act.addView(wide("Готово", 0xFF2E7D32, new OnClickListener() { @Override public void onClick(View v) { finish(); } }));
+            act.addView(wide("Заново", 0xFF37474F, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    Picker.this.removeViews();
+                    final boolean g = hasGrid;
+                    final int r0 = rows, c0 = cols;
+                    showLayer(true, new Result() {
+                        @Override public void done(double[] v) {
+                            if (v == null) { res.done(null); return; }
+                            showAdjust(Adjust.this.hint, v, g ? new int[]{r0, c0} : null, res);
+                        }
+                    });
+                }
+            }));
+            act.addView(wide("Отмена", 0xFF555566, new OnClickListener() { @Override public void onClick(View v) { Picker.this.removeViews(); res.done(null); } }));
+            body.addView(act);
+
+            // панель — у той кромки экрана, что дальше от зоны
+            boolean zoneLow = (z[1] + z[3]) / 2 > dm.heightPixels / 2f;
+            FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                (zoneLow ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL);
+            plp.setMargins(i(8), zoneLow ? i(40) : i(8), i(8), i(zoneLow ? 8 : 24));
+            addView(panel, plp);
+            refresh();
+        }
+
+        private int i(float v) { return (int) (v * d); }
+
+        private TextView label(String t, float sp, int color) {
+            TextView v = new TextView(getContext());
+            v.setText(t);
+            v.setTextColor(color);
+            v.setTextSize(sp);
+            v.setPadding(i(2), i(3), i(2), i(3));
+            return v;
+        }
+
+        private TextView chip(String t, OnClickListener l) {
+            TextView v = label(t, 13, Color.WHITE);
+            v.setGravity(Gravity.CENTER);
+            v.setPadding(i(6), i(9), i(6), i(9));
+            v.setOnClickListener(l);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            p.setMargins(i(2), i(2), i(2), i(2));
+            v.setLayoutParams(p);
+            return v;
+        }
+
+        private TextView wide(String t, int color, OnClickListener l) {
+            TextView v = btn(t, color, l);
+            v.setTextSize(14);
+            return v;
+        }
+
+        private LinearLayout.LayoutParams arrowLp() {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(i(54), i(48));
+            p.setMargins(i(2), i(2), i(2), i(2));
+            return p;
+        }
+
+        /** Стрелка: нажатие — один шаг, удержание — повтор. */
+        private TextView arrow(String t, final int dx, final int dy) {
+            final TextView v = label(t, 22, Color.WHITE);
+            v.setGravity(Gravity.CENTER);
+            GradientDrawable b = new GradientDrawable();
+            b.setColor(0xFF3949AB);
+            b.setCornerRadius(8 * d);
+            v.setBackground(b);
+            final Runnable[] rep = new Runnable[1];
+            rep[0] = new Runnable() {
+                @Override public void run() { nudge(dx, dy); main.postDelayed(rep[0], 70); }
+            };
+            v.setOnTouchListener(new OnTouchListener() {
+                @Override public boolean onTouch(View x, MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            nudge(dx, dy);
+                            main.postDelayed(rep[0], 380);
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            main.removeCallbacks(rep[0]);
+                            return true;
+                        default:
+                            return true;
+                    }
+                }
+            });
+            return v;
+        }
+
+        private LinearLayout stepper(String name, final TextView value, final boolean isRows) {
+            LinearLayout r = new LinearLayout(getContext());
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            TextView n = label(name, 12, 0xFFB0BEC5);
+            r.addView(n, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView minus = chip("−", new OnClickListener() { @Override public void onClick(View v) { grid(isRows, -1); } });
+            TextView plus = chip("+", new OnClickListener() { @Override public void onClick(View v) { grid(isRows, 1); } });
+            minus.setLayoutParams(new LinearLayout.LayoutParams(i(40), ViewGroup.LayoutParams.WRAP_CONTENT));
+            plus.setLayoutParams(new LinearLayout.LayoutParams(i(40), ViewGroup.LayoutParams.WRAP_CONTENT));
+            value.setGravity(Gravity.CENTER);
+            r.addView(minus);
+            r.addView(value, new LinearLayout.LayoutParams(i(30), ViewGroup.LayoutParams.WRAP_CONTENT));
+            r.addView(plus);
+            return r;
+        }
+
+        private void installDrag(View handle) {
+            handle.setOnTouchListener(new OnTouchListener() {
+                float sx, sy, tx, ty;
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            sx = e.getRawX(); sy = e.getRawY(); tx = panel.getTranslationX(); ty = panel.getTranslationY();
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            panel.setTranslationX(tx + e.getRawX() - sx);
+                            panel.setTranslationY(ty + e.getRawY() - sy);
+                            return true;
+                        default:
+                            return true;
+                    }
+                }
+            });
+        }
+
+        private void grid(boolean isRows, int delta) {
+            if (isRows) rows = Math.max(1, Math.min(30, rows + delta));
+            else cols = Math.max(1, Math.min(30, cols + delta));
+            refresh();
+        }
+
+        /** Сдвиг по стрелке: край (или вся зона) на step пикселей. */
+        void nudge(int dx, int dy) {
+            float min = 20 * d, W = dm.widthPixels, H = dm.heightPixels;
+            float sx = dx * step, sy = dy * step;
+            switch (sel) {
+                case 0: {
+                    float w = z[2] - z[0], h = z[3] - z[1];
+                    z[0] = Math.max(0, Math.min(W - w, z[0] + sx));
+                    z[1] = Math.max(0, Math.min(H - h, z[1] + sy));
+                    z[2] = z[0] + w;
+                    z[3] = z[1] + h;
+                    break;
+                }
+                case 1: z[0] = Math.max(0, Math.min(z[2] - min, z[0] + sx)); break;
+                case 2: z[2] = Math.max(z[0] + min, Math.min(W, z[2] + sx)); break;
+                case 3: z[1] = Math.max(0, Math.min(z[3] - min, z[1] + sy)); break;
+                default: z[3] = Math.max(z[1] + min, Math.min(H, z[3] + sy)); break;
+            }
+            refresh();
+        }
+
+        private void paintChip(TextView v, boolean on) {
+            GradientDrawable b = new GradientDrawable();
+            b.setColor(on ? 0xFFEF6C00 : 0xFF2B2B38);
+            b.setCornerRadius(8 * d);
+            v.setBackground(b);
+        }
+
+        private void dim(TextView v, boolean on) { v.setAlpha(on ? 1f : 0.3f); }
+
+        void refresh() {
+            for (int k = 0; k < 5; k++) paintChip(chips[k], k == sel);
+            int[] sv = {1, 5, 20};
+            for (int k = 0; k < 3; k++) paintChip(steps[k], sv[k] == step);
+            dim(up, sel == 0 || sel == 3 || sel == 4);
+            dim(down, sel == 0 || sel == 3 || sel == 4);
+            dim(left, sel == 0 || sel == 1 || sel == 2);
+            dim(right, sel == 0 || sel == 1 || sel == 2);
+            float w = z[2] - z[0], h = z[3] - z[1];
+            StringBuilder b = new StringBuilder();
+            b.append("x ").append(Math.round(z[0])).append("…").append(Math.round(z[2]))
+                .append("  y ").append(Math.round(z[1])).append("…").append(Math.round(z[3]))
+                .append("\n").append(Math.round(w)).append("×").append(Math.round(h)).append(" px");
+            if (hasGrid) b.append("   ячейка ").append(String.format("%.1f×%.1f", w / cols, h / rows));
+            info.setText(b.toString());
+            if (rowsText != null) { rowsText.setText(String.valueOf(rows)); colsText.setText(String.valueOf(cols)); }
+            draw.invalidate();
+        }
+
+        private void finish() {
+            double W = dm.widthPixels, H = dm.heightPixels;
+            double[] v = hasGrid
+                ? new double[]{z[0] / W, z[1] / H, z[2] / W, z[3] / H, rows, cols}
+                : new double[]{z[0] / W, z[1] / H, z[2] / W, z[3] / H};
+            Picker.this.removeViews();
+            res.done(v);
+        }
+
+        private final class DrawView extends View {
+            private final Paint p = new Paint();
+            DrawView(Context c) {
+                super(c);
+                p.setAntiAlias(false);
+            }
+            @Override protected void onDraw(Canvas c) {
+                toScreen(this, c);
+                Paint f = new Paint();
+                f.setColor(0x1800E676);
+                c.drawRect(z[0], z[1], z[2], z[3], f);
+                drawZone(c, p, z[0], z[1], z[2], z[3], rows, cols, sel, d);
+            }
+        }
     }
 
     private final class PickView extends View {
@@ -206,6 +656,7 @@ final class Picker {
 
         @Override protected void onDraw(Canvas c) {
             super.onDraw(c);
+            toScreen(this, c);
             c.drawText(zone ? "Проведите пальцем по углам зоны" : "Коснитесь нужной точки", 40, 120, text);
             if (!drawing) return;
             if (zone) {

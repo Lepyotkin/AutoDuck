@@ -11,14 +11,14 @@ public final class Bot {
     /** Пакет самого приложения: панель управления не считается «уходом из игры». */
     public static String OWN = "ru.duckauto";
 
-    public static final String FEED = "feed", ADS = "ads", MERGE = "merge";
+    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort";
 
     /** Счётчики за запуск. Пишет только рабочий поток. */
     public static final class Stats {
         public volatile int ducks, clicks, fed, skipped, expensive, pstop, busy, ready, sale, breed, popups, wins;
         public volatile long scanMs, swipeMs;
         public volatile int adsClaimed, adsWatched, adsNoAds, adsReal, adsFails, adsPasses;
-        public volatile int merges, mergeFails;
+        public volatile int merges, mergeFails, swaps;
         public volatile long start, end;
         int flushedClicks, flushedAds;
     }
@@ -89,6 +89,7 @@ public final class Bot {
     public static String modeName(String m) {
         if (ADS.equals(m)) return "Реклама";
         if (MERGE.equals(m)) return "Мердж";
+        if (SORT.equals(m)) return "Упорядочивание поля";
         return "Кормление";
     }
 
@@ -120,7 +121,7 @@ public final class Bot {
     }
 
     private void prepare(String m) {
-        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m)) m = FEED;
+        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m)) m = FEED;
         mode = m;
         stats = new Stats();
         stats.start = dev.now();
@@ -143,6 +144,8 @@ public final class Bot {
                 runGuarded("feed", new Runnable() { @Override public void run() { feed.body(); } });
             } else if (MERGE.equals(m)) {
                 runGuarded("merge", new Runnable() { @Override public void run() { merge.body(); } });
+            } else if (SORT.equals(m)) {
+                runGuarded("sort", new Runnable() { @Override public void run() { merge.sortBody(); } });
             } else if (ADS.equals(m)) {
                 runGuarded("ads", new Runnable() { @Override public void run() { adsRun(); } });
             }
@@ -289,6 +292,7 @@ public final class Bot {
         if (s.ducks > 0) b.append("уток: ").append(s.ducks).append(", кликов: ").append(s.clicks);
         if (s.adsClaimed > 0) { if (b.length() > 0) b.append("; "); b.append("реклам: ").append(s.adsClaimed); }
         if (s.merges > 0) { if (b.length() > 0) b.append("; "); b.append("соединений: ").append(s.merges); }
+        if (s.swaps > 0) { if (b.length() > 0) b.append("; "); b.append("перестановок: ").append(s.swaps); }
         return b.length() > 0 ? "\n" + b : "";
     }
 

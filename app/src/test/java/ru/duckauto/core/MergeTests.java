@@ -352,4 +352,281 @@ public class MergeTests {
         check(!b.isRunning(), "остановлен");
         check(System.currentTimeMillis() - t0 < 2000, "остановка быстрая");
     }
+
+    // ---------- категории, цепочки, варианты ----------
+    static void categoriesApi() {
+        Cfg c = cfg();
+        Merge.MItem a = Merge.addItem(c, "A", Merge.MERGE, new int[Merge.N]);
+        Merge.MItem b = Merge.addItem(c, "B", Merge.MERGE, new int[Merge.N]);
+        Merge.MItem d = Merge.addItem(c, "D", Merge.SKIP, new int[Merge.N]);
+        Merge.Cat c1 = Merge.addCat(c, "Первая"), c2 = Merge.addCat(c, "Вторая");
+        eq(2, Merge.loadCats(c).size(), "категорий");
+        Merge.setCat(c, b.id, c2.id);
+        Merge.setCat(c, a.id, c1.id);
+        List<Merge.MItem> view = Merge.sorted(Merge.load(c), Merge.loadCats(c));
+        eq(a.id, view.get(0).id, "в категории «Первая» — A");
+        eq(b.id, view.get(1).id, "затем «Вторая» — B");
+        eq(d.id, view.get(2).id, "без категории — в конце");
+        Merge.moveCat(c, c2.id, -1);
+        view = Merge.sorted(Merge.load(c), Merge.loadCats(c));
+        eq(b.id, view.get(0).id, "после сдвига категории B первым");
+        // сдвиг предмета не выходит за пределы своей категории
+        Merge.move(c, b.id, 1);
+        eq(b.id, Merge.sorted(Merge.load(c), Merge.loadCats(c)).get(0).id, "предмет не перескочил в другую категорию");
+        // флаг категории «не соединять»
+        List<Merge.Cat> cats = Merge.loadCats(c);
+        for (Merge.Cat k : cats) if (k.id.equals(c1.id)) k.merge = false;
+        Merge.saveCats(c, cats);
+        List<Merge.MItem> li = Merge.load(c);
+        cats = Merge.loadCats(c);
+        for (Merge.MItem it : li) {
+            if (it.id.equals(a.id)) check(!Merge.canMerge(it, cats), "A в несоединяемой категории");
+            if (it.id.equals(b.id)) check(Merge.canMerge(it, cats), "B соединяется");
+            if (it.id.equals(d.id)) check(!Merge.canMerge(it, cats), "D помечен «не трогать»");
+        }
+        // удаление категории освобождает предметы
+        Merge.removeCat(c, c1.id);
+        for (Merge.MItem it : Merge.load(c)) check(it.cat == null || !it.cat.equals(c1.id), "предмет освобождён от удалённой категории");
+        // сохранение в настройках
+        Cfg c3 = cfg();
+        c3.importJson(c.exportJson());
+        eq(1, Merge.loadCats(c3).size(), "категории пережили экспорт/импорт");
+        eq(b.id, Merge.load(c3).get(1).id.equals(b.id) ? b.id : "?", "предметы тоже");
+
+        // цепочки вручную
+        eq(Boolean.TRUE, Merge.setNext(c, a.id, b.id), "связь A → B");
+        eq(Boolean.FALSE, Merge.setNext(c, b.id, a.id), "кольцо запрещено");
+        eq(Boolean.FALSE, Merge.setNext(c, a.id, a.id), "связь на себя запрещена");
+        eq(Boolean.TRUE, Merge.setNext(c, b.id, d.id), "связь B → D");
+        List<List<Merge.MItem>> ch = Merge.chains(Merge.load(c));
+        eq(1, ch.size(), "одна цепочка из трёх");
+        eq(3, ch.get(0).size(), "в цепочке три предмета");
+        eq(a.id, ch.get(0).get(0).id, "цепочка начинается с A");
+        eq(2, Merge.chainLevels(Merge.load(c)).get(d.id), "уровень D — 2");
+        Merge.setNext(c, a.id, null);
+        eq(2, Merge.chains(Merge.load(c)).size(), "связь снята — цепочек две");
+        Merge.remove(c, b.id);
+        for (Merge.MItem it : Merge.load(c)) check(!b.id.equals(it.next), "ссылки на удалённый предмет убраны");
+    }
+
+    static void categoryPriorityRun() {
+        // предмет 1 стоит в списке выше, но его категория ниже: сначала соединяется предмет 11
+        MergeSim sim = new MergeSim(7, 7);
+        sim.chain(1, 2, 3).chain(11, 12);
+        sim.put(0, 0, 1).put(0, 6, 1).put(6, 0, 11).put(6, 6, 11);
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        Map<Integer, String> ids = teach(sim, b, c, null, 1, 2, 3, 11, 12);
+        Merge.Cat top = Merge.addCat(c, "Сначала"), low = Merge.addCat(c, "Потом");
+        Merge.setCat(c, ids.get(1), low.id);
+        Merge.setCat(c, ids.get(11), top.id);
+        c.set("mIdleStop", Double.valueOf(1));
+        b.runSync(Bot.MERGE);
+        eq(11, sim.mergedTypes.get(0), "категория «Сначала» соединяется первой");
+        eq(2, sim.merged, "соединены обе пары");
+
+        // категория «не соединять»: её предметы бот не трогает
+        MergeSim s2 = new MergeSim(7, 7);
+        s2.chain(1, 2, 3).chain(11, 12);
+        s2.put(0, 0, 1).put(0, 6, 1).put(6, 0, 11).put(6, 6, 11);
+        Cfg c2 = cfg();
+        Bot b2 = bot(s2, c2);
+        Map<Integer, String> i2 = teach(s2, b2, c2, null, 1, 2, 3, 11, 12);
+        Merge.Cat freeze = Merge.addCat(c2, "Копим");
+        List<Merge.Cat> cats = Merge.loadCats(c2);
+        cats.get(0).merge = false;
+        Merge.saveCats(c2, cats);
+        Merge.setCat(c2, i2.get(1), freeze.id);
+        c2.set("mIdleStop", Double.valueOf(1));
+        b2.runSync(Bot.MERGE);
+        eq(0, s2.mergedByType.containsKey(1) ? s2.mergedByType.get(1) : 0, "предметы из несоединяемой категории не тронуты");
+        eq(1, s2.merged, "соединена только пара из обычной категории");
+
+        // если соединять нечего из-за категорий — запуск с понятным сообщением
+        Cfg c3 = cfg();
+        Bot b3 = bot(s2, c3);
+        teach(s2, b3, c3, null, 1, 2);
+        List<Merge.Cat> only = new ArrayList<>();
+        Merge.Cat z = Merge.addCat(c3, "Все");
+        only = Merge.loadCats(c3);
+        only.get(0).merge = false;
+        Merge.saveCats(c3, only);
+        for (Merge.MItem it : Merge.load(c3)) Merge.setCat(c3, it.id, z.id);
+        check(b3.merge.problem() != null && b3.merge.problem().contains("Нет предметов"), "все категории выключены: " + b3.merge.problem());
+        check(b3.merge.problem(true) == null, "для упорядочивания этого не требуется");
+    }
+
+    static void variantsOfItem() {
+        // «Один предмет — несколько видов»: второй вид добавляется образцом, и бот перестаёт считать его неизвестным
+        MergeSim sim = new MergeSim(7, 7);
+        sim.chain(1, 2, 3).chain(101, 2);
+        sim.put(0, 0, 1).put(0, 1, 101).put(0, 2, 2);
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        Map<Integer, String> ids = teach(sim, b, c, null, 1, 2, 3);
+        int unknown = b.merge.collect(sim.frame()).size();
+        check(unknown >= 1, "вид 101 пока неизвестен: " + unknown);
+        List<Merge.Cand> cs = b.merge.collect(sim.frame());
+        Merge.Cand k101 = null;
+        for (Merge.Cand k : cs) if (sim.board[k.row * sim.cols + k.col] == 101) k101 = k;
+        check(k101 != null, "вид 101 найден среди неопознанных");
+        check(Merge.addSample(c, ids.get(1), k101.sig), "образец добавлен к предмету");
+        eq(0, b.merge.collect(sim.frame()).size(), "после добавления варианта неопознанных нет");
+        int n = 0;
+        for (Merge.MItem it : Merge.load(c)) if (it.id.equals(ids.get(1))) n = it.sigs.size();
+        check(n >= 2, "у предмета несколько образцов: " + n);
+        check(Merge.removeSample(c, ids.get(1), n - 1), "вариант удалён");
+        eq(false, Merge.removeSample(c, ids.get(1), 5), "несуществующий вариант");
+        for (Merge.MItem it : Merge.load(c)) {
+            if (it.id.equals(ids.get(1))) eq(n - 1, it.sigs.size(), "образцов стало меньше");
+            if (it.id.equals(ids.get(1)) && it.sigs.size() == 1) eq(false, Merge.removeSample(c, it.id, 0), "последний образец не удаляется");
+        }
+    }
+
+    // ---------- упорядочивание ----------
+    private static List<Integer> occupied(MergeSim sim) {
+        List<Integer> l = new ArrayList<>();
+        for (int t : sim.board) if (t != 0) l.add(t);
+        return l;
+    }
+
+    static void sortField() {
+        MergeSim sim = new MergeSim(7, 7);
+        sim.chain(1, 2, 3);
+        sim.fill(21, 0.25, 1, 2, 3, 11);
+        int[] before = new int[]{sim.count(1), sim.count(2), sim.count(3), sim.count(11)};
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        Set<Integer> skip = new HashSet<>();
+        skip.add(11);
+        Map<Integer, String> ids = teach(sim, b, c, skip, 1, 2, 3, 11);
+        Merge.setNext(c, ids.get(1), ids.get(2));
+        Merge.setNext(c, ids.get(2), ids.get(3));
+        c.set("mIdleStop", Double.valueOf(1));
+        b.runSync(Bot.SORT);
+        check(b.lastEnd().contains("упорядочено"), "причина остановки: " + b.lastEnd());
+        eq(0, sim.merged, "при упорядочивании ничего не соединилось");
+        eq(before[0], sim.count(1), "предметов вида 1 столько же");
+        eq(before[3], sim.count(11), "предметов вида 11 столько же");
+        // «не трогать» — первыми, дальше старшие уровни цепочки раньше младших
+        List<Integer> seq = occupied(sim), want = new ArrayList<>();
+        for (int i = 0; i < before[3]; i++) want.add(11);
+        for (int i = 0; i < before[2]; i++) want.add(3);
+        for (int i = 0; i < before[1]; i++) want.add(2);
+        for (int i = 0; i < before[0]; i++) want.add(1);
+        eq(want.toString(), seq.toString(), "порядок предметов на поле");
+        check(sim.wrongDrops > 0 && sim.wrongDrops <= 300, "перестановок: " + sim.wrongDrops);
+        check(b.stats.swaps > 0, "счётчик перестановок: " + b.stats.swaps);
+
+        // уже упорядоченное поле: ничего не делается
+        int drags = sim.drags;
+        Bot b2 = bot(sim, c);
+        b2.runSync(Bot.SORT);
+        eq(drags, sim.drags, "на упорядоченном поле жестов нет");
+        check(b2.lastEnd().contains("упорядочено"), "сразу готово: " + b2.lastEnd());
+    }
+
+    static void sortByCategories() {
+        MergeSim sim = new MergeSim(6, 6);
+        sim.chain(1, 2).chain(5, 6);
+        sim.fill(8, 0.3, 1, 2, 5, 6);
+        int n1 = sim.count(1), n2 = sim.count(2), n5 = sim.count(5), n6 = sim.count(6);
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        Map<Integer, String> ids = teach(sim, b, c, null, 1, 2, 5, 6);
+        Merge.setNext(c, ids.get(1), ids.get(2));
+        Merge.setNext(c, ids.get(5), ids.get(6));
+        Merge.Cat a = Merge.addCat(c, "Первые"), z = Merge.addCat(c, "Вторые");
+        Merge.setCat(c, ids.get(5), a.id);
+        Merge.setCat(c, ids.get(6), a.id);
+        Merge.setCat(c, ids.get(1), z.id);
+        Merge.setCat(c, ids.get(2), z.id);
+        c.set("mStrategy", "low");
+        b.runSync(Bot.SORT);
+        List<Integer> seq = occupied(sim), want = new ArrayList<>();
+        for (int i = 0; i < n5; i++) want.add(5);
+        for (int i = 0; i < n6; i++) want.add(6);
+        for (int i = 0; i < n1; i++) want.add(1);
+        for (int i = 0; i < n2; i++) want.add(2);
+        eq(want.toString(), seq.toString(), "категории по порядку, внутри — младшие первыми");
+    }
+
+    static void sortLostGestures() {
+        MergeSim sim = new MergeSim(7, 7);
+        sim.fill(33, 0.2, 1, 2, 3);
+        sim.dropProb = 0.3;
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        teach(sim, b, c, null, 1, 2, 3);
+        b.runSync(Bot.SORT);
+        List<Integer> seq = occupied(sim);
+        boolean ordered = true;
+        for (int i = 0; i + 1 < seq.size(); i++) if (seq.get(i) > seq.get(i + 1)) ordered = false;
+        check(ordered || b.lastEnd().contains("перестановки не проходят"), "порядок или внятная остановка: " + b.lastEnd());
+        check(sim.lostDrops > 0, "часть жестов терялась: " + sim.lostDrops);
+    }
+
+    // ---------- награды ----------
+    static void rewardWindows() {
+        for (int kind = 1; kind <= 2; kind++) {
+            final int k = kind;
+            final MergeSim sim = randomBoard(61, 1, 2, 3);
+            sim.at(4000, () -> sim.reward = k);
+            Cfg c = cfg();
+            Bot b = setup(sim, c, 1, 2, 3, 4, 5);
+            b.runSync(Bot.MERGE);
+            eq(1, sim.rewardTaps, (k == 1 ? "кнопка «Забрать»" : "крестик") + " нажаты ровно один раз");
+            eq(0, sim.reward, "окно награды закрыто");
+            eq(0, sim.pairsLeft(), "после окна работа дошла до конца");
+        }
+
+        // награда не закрывает поле: ловится периодической проверкой, а не потерей поля
+        final MergeSim s2 = randomBoard(62, 1, 2, 3);
+        s2.rewardCover = false;
+        s2.at(4000, () -> s2.reward = 1);
+        Cfg c2 = cfg();
+        c2.set("mWinEvery", Double.valueOf(3));
+        Bot b2 = setup(s2, c2, 1, 2, 3, 4, 5);
+        b2.runSync(Bot.MERGE);
+        check(s2.rewardTaps >= 1 && s2.reward == 0, "награда без перекрытия поля закрыта: нажатий " + s2.rewardTaps);
+
+        // кнопка, которая не закрывается: после нескольких нажатий — пауза, а не бесконечные клики
+        final MergeSim s3 = randomBoard(63, 1, 2, 3);
+        s3.rewardSticky = true;
+        s3.at(3000, () -> s3.reward = 1);
+        final List<String> kinds = new ArrayList<>();
+        Cfg c3 = cfg();
+        c3.set("guardResume", Boolean.FALSE);
+        final Bot b3 = setup(s3, c3, 1, 2, 3, 4, 5);
+        s3.at(60000, () -> { kinds.add(String.valueOf(b3.autoPausedKind())); b3.stop("тест"); });
+        b3.runSync(Bot.MERGE);
+        eq("[reward]", kinds.toString(), "автопауза «награда не закрывается»");
+        eq(4, s3.rewardTaps, "нажатий до паузы (пятое подряд на том же месте — уже пауза)");
+
+        // жёлтая кнопка с надписью про покупку не нажимается
+        final MergeSim s4 = randomBoard(64, 1, 2, 3);
+        s4.rewardLabel = "Купить за 99 ⭐";
+        s4.at(3000, () -> s4.reward = 1);
+        final List<String> k4 = new ArrayList<>();
+        Cfg c4 = cfg();
+        c4.set("guardResume", Boolean.FALSE);
+        final Bot b4 = setup(s4, c4, 1, 2, 3, 4, 5);
+        s4.at(40000, () -> { k4.add(String.valueOf(b4.autoPausedKind())); b4.stop("тест"); });
+        b4.runSync(Bot.MERGE);
+        eq(0, s4.rewardTaps, "кнопку покупки не нажимали");
+        eq("[field]", k4.toString(), "вместо этого — автопауза");
+
+        // автозакрытие можно выключить
+        final MergeSim s5 = randomBoard(65, 1, 2, 3);
+        s5.at(3000, () -> s5.reward = 1);
+        final List<String> k5 = new ArrayList<>();
+        Cfg c5 = cfg();
+        c5.set("guardResume", Boolean.FALSE);
+        c5.set("mRewardAuto", Boolean.FALSE);
+        final Bot b5 = setup(s5, c5, 1, 2, 3, 4, 5);
+        s5.at(40000, () -> { k5.add(String.valueOf(b5.autoPausedKind())); b5.stop("тест"); });
+        b5.runSync(Bot.MERGE);
+        eq(0, s5.rewardTaps, "при выключенном автозакрытии награда не нажимается");
+    }
+
 }

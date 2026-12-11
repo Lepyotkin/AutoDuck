@@ -21,8 +21,8 @@ import ru.duckauto.core.Cfg;
  * Окно типа «overlay службы спецвозможностей» — отдельное разрешение «поверх других окон» не нужно.
  */
 final class Panel {
-    private static final String[] MODES = {Bot.FEED, Bot.ADS, Bot.MERGE};
-    private static final String[] MODE_ICONS = {"🍽", "📺", "🧩"};
+    private static final String[] MODES = {Bot.FEED, Bot.ADS, Bot.MERGE, Bot.SORT};
+    private static final String[] MODE_ICONS = {"🍽", "📺", "🧩", "🧹"};
 
     private final DuckService svc;
     private final Cfg cfg;

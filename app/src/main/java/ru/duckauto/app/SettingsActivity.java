@@ -54,6 +54,7 @@ public final class SettingsActivity extends Activity {
         go("Предельные цены", "Выше этой цены утку не кормим (0 — без предела)", new Runnable() { @Override public void run() { table("maxPrice"); } });
         num("xlMul", "Множитель кликов для XL", "Умножает число кликов у уток с пометкой XL", 0.1, 5, "×", false, 1, null);
         num("busyClicks", "Кликов у занятой утки", "«Занята с другой уткой»", 0, 50, "кл.", true, 1, null);
+        txt("busyWords", "Надписи «утка занята»", "Через «|». Пусто — занятость не определять. Если вдруг все утки стали «занятыми» — в журнале (главный экран) видно, по какой надписи; уберите её отсюда");
         num("maxDucks", "Не больше уток за проход", "Защита от бесконечного цикла", 1, 1000, "шт.", true, 1, null);
         num("unknownStop", "Стоп, если не распознано подряд", "0 — не останавливаться", 0, 20, "шт.", true, 1, "выкл.");
 
@@ -66,7 +67,7 @@ public final class SettingsActivity extends Activity {
 
         head("Чтение экрана");
         tog("readGameOnly", "Читать текст только в окне игры", "Быстрее и надёжнее, когда сверху другие приложения");
-        go("Зона чтения текста", "Сейчас: " + zoneText("readZone") + ". Чем меньше зона, тем быстрее чтение", new Runnable() { @Override public void run() { readZoneMenu(); } });
+        go("Зона чтения текста", "Сейчас: " + zoneText("readZone") + ". Чем меньше зона, тем быстрее чтение", new Runnable() { @Override public void run() { zoneMenu("readZone", "Зона чтения текста", "Область, где видны уровень, редкость и цена кормления. Бот ищет надписи карточки только в ней.", true); } });
         num("scanTimeout", "Предел времени распознавания утки", null, 300, 10000, "мс", true, 1, null);
         num("priceWait", "Сколько ждать цену после распознавания", null, 0, 3000, "мс", true, 1, null);
         tog("showTiming", "Показывать время чтения в статусе", null);
@@ -86,7 +87,7 @@ public final class SettingsActivity extends Activity {
         num("cardRetry", "Повторов свайпа, если карточка не сменилась", null, 0, 5, "раз", true, 1, null);
 
         head("Места на экране");
-        go("Зона кликов", "Сейчас: " + zoneText("zone") + ". Сюда бот нажимает, кормя утку", new Runnable() { @Override public void run() { pickZone("zone", "Обведите область, куда нажимать при кормлении (по карточке утки)."); } });
+        go("Зона кликов", "Сейчас: " + zoneText("zone") + ". Сюда бот нажимает, кормя утку", new Runnable() { @Override public void run() { zoneMenu("zone", "Зона кликов", "Область, куда нажимать при кормлении (по карточке утки).", false); } });
         go("Крестик окна «Duck ready»", "Сейчас: " + pointText("popupClose"), new Runnable() { @Override public void run() { pickPoint("popupClose", "Коснитесь крестика закрытия окна «Duck ready»."); } });
 
         head("Реклама");
@@ -114,12 +115,14 @@ public final class SettingsActivity extends Activity {
         num("mTol", "Допуск распознавания предмета", "Больше — терпимее к анимации и бликам, но легче спутать похожие предметы. Смотрите «Что видит бот»", 3, 60, "", false, 1, null);
         num("mCellTol", "Насколько должна измениться ячейка", "Чтобы считать соединение прошедшим", 2, 60, "", false, 1, null);
         num("mInset", "Отступ внутри ячейки", "Часть ячейки по краям, которую бот не смотрит (рамка, плитка)", 0, 0.4, "%", false, 100, null);
-        opt("mStrategy", "Порядок выбора пар", "Что соединять раньше внутри одной цепочки", new String[]{"list", "high", "low"}, new String[]{"по списку предметов", "старшие уровни первыми", "младшие уровни первыми"});
+        opt("mStrategy", "Порядок выбора пар", "Что соединять раньше внутри одной цепочки", new String[]{"list", "high", "low"}, new String[]{"по списку (внутри категории)", "старшие уровни первыми", "младшие уровни первыми"});
         num("mIdle", "Пауза, если соединять нечего", null, 200, 10000, "мс", true, 1, null);
         num("mIdleStop", "Остановиться, если соединять нечего", null, 0, 600, "мин", false, 1, "ждать");
         num("mStopMerges", "Остановиться после соединений", null, 0, 100000, "шт.", true, 1, "не останавливать");
         tog("mGuardField", "Пауза, если поле перестало распознаваться", "Всплыло окно или поле сдвинулось");
-        tog("mWinCheck", "Закрывать окна наград раз в 10 секунд", "Те же окна, что и в кормлении");
+        tog("mRewardAuto", "Закрывать окна наград по виду", "Жёлтую кнопку «Забрать» и белый крестик; кнопки с надписью про покупку не нажимает. Если одно место нажато больше 4 раз подряд — пауза");
+        tog("mWinCheck", "Периодически проверять окна", "Награды по виду и по тексту (как в кормлении), пока идут соединения");
+        num("mWinEvery", "Проверять окна раз в", null, 2, 120, "с", false, 1, null);
 
         head("Работа");
         tog("guard", "Пауза, если игра не на экране", "Нужна выбранная игра на главном экране");
@@ -193,6 +196,17 @@ public final class SettingsActivity extends Activity {
         });
     }
 
+    private void txt(final String key, final String title, final String sub) {
+        String v = cfg.s(key);
+        row(title, sub, v == null || v.length() == 0 ? "не задано" : v, null, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                Ui.inputText(SettingsActivity.this, title, sub, cfg.s(key), true, new Ui.TextResult() {
+                    @Override public void done(String nv) { cfg.set(key, nv); render(); }
+                });
+            }
+        });
+    }
+
     private void opt(final String key, String title, String sub, final String[] values, final String[] labels) {
         String cur = cfg.s(key);
         int idx = 0;
@@ -225,11 +239,15 @@ public final class SettingsActivity extends Activity {
     }
 
     // ---------- выбор на экране ----------
-    private void pickZone(final String key, String hint) {
+    /** adjust — открыть текущую зону для подгонки стрелками (нет зоны — рамка по умолчанию); иначе обвести заново. */
+    private void pickZone(final String key, String hint, boolean adjust) {
         Engine e = Engine.get();
         if (e == null) { Ui.info(this, "Служба выключена", "Включите службу «Duck Auto» на главном экране."); return; }
+        Zone z = cfg.zone(key);
+        double[] init = null;
+        if (adjust) init = z != null ? new double[]{z.x1, z.y1, z.x2, z.y2} : new double[]{0.1, 0.3, 0.9, 0.7};
         moveTaskToBack(true);
-        e.picker.pickZone(hint, new Picker.Result() {
+        e.picker.zone(hint, init, null, new Picker.Result() {
             @Override public void done(double[] v) {
                 if (v != null) cfg.setZone(key, v[0], v[1], v[2], v[3]);
                 comeBack(v != null);
@@ -260,15 +278,20 @@ public final class SettingsActivity extends Activity {
         } catch (RuntimeException ex) { /* система не разрешила — пользователь вернётся сам */ }
     }
 
-    private void readZoneMenu() {
+    private void zoneMenu(final String key, String title, String msg, final boolean allowFull) {
+        final List<String> names = new java.util.ArrayList<>();
+        names.add("Обвести заново");
+        names.add("Подправить стрелками, по пикселям");
+        if (allowFull) names.add("Весь экран");
+        final String hint = msg;
         new AlertDialog.Builder(this)
-            .setTitle("Зона чтения текста")
-            .setMessage("Бот ищет надписи карточки утки только в этой зоне. Обведите область, где видны уровень, редкость и цена кормления.")
-            .setPositiveButton("Выбрать на экране", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { pickZone("readZone", "Обведите область, где видны уровень, редкость и цена кормления."); }
-            })
-            .setNeutralButton("Весь экран", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { cfg.set("readZone", null); render(); }
+            .setTitle(title)
+            .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    if (which == 0) pickZone(key, hint, false);
+                    else if (which == 1) pickZone(key, hint, true);
+                    else { cfg.set(key, null); render(); }
+                }
             })
             .setNegativeButton("Отмена", null)
             .show();

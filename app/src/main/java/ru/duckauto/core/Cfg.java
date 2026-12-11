@@ -33,7 +33,7 @@ public final class Cfg {
             try { merge(Json.parseObject(raw), false); } catch (RuntimeException e) { /* битый файл — остаются значения по умолчанию */ }
         }
         // режим «Кормление + реклама по кругу» убран — в старых настройках он мог остаться выбранным
-        if (!"feed".equals(m.get("mode")) && !"ads".equals(m.get("mode")) && !"merge".equals(m.get("mode"))) m.put("mode", "feed");
+        if (!"feed".equals(m.get("mode")) && !"ads".equals(m.get("mode")) && !"merge".equals(m.get("mode")) && !"sort".equals(m.get("mode"))) m.put("mode", "feed");
     }
 
     // ---------- чтение ----------
@@ -262,7 +262,7 @@ public final class Cfg {
     public static Map<String, Object> defaults() {
         Map<String, Object> d = new LinkedHashMap<>();
         // ----- общие -----
-        d.put("mode", "feed");            // режим по умолчанию: feed | ads | merge
+        d.put("mode", "feed");            // режим по умолчанию: feed | ads | merge | sort
         d.put("panelX", -1.0); d.put("panelY", -1.0);
         d.put("panelMini", false);
         d.put("panelAlways", false);      // панель видна не только в игре
@@ -343,12 +343,14 @@ public final class Cfg {
         d.put("afterSwipe", 1300.0);      // максимум ожидания после свайпа, мс
         d.put("maxDucks", 100.0);         // защита от бесконечного цикла
         d.put("unknownStop", 3.0);        // стоп, если столько уток подряд не распознано
+        d.put("busyWords", "ЗАНЯТА С ДРУГОЙ|НЕ БЕСПОКОИТЬ");   // по каким словам утка считается занятой (регулярное выражение, ВЕРХНИЙ регистр)
         // ----- мердж -----
         d.put("mRegion", null);           // поле мерджа (доли экрана {x1,y1,x2,y2})
         d.put("mRows", 7.0);              // строк в сетке поля
         d.put("mCols", 7.0);              // столбцов
         d.put("mInset", 0.14);            // отступ внутри ячейки при снятии образца (доля размера)
-        d.put("mItems", new ArrayList<Object>());   // предметы: {id, name, mode, next, stopAt, sigs[]}
+        d.put("mItems", new ArrayList<Object>());   // предметы: {id, name, cat, mode, next, stopAt, sigs[]}
+        d.put("mCats", new ArrayList<Object>());    // категории: {id, name, merge}; порядок в списке — приоритет
         d.put("mTol", 16.0);              // допуск распознавания предмета (средняя разница цвета 0…255)
         d.put("mCellTol", 10.0);          // насколько должна измениться ячейка, чтобы считать соединение прошедшим
         d.put("mSettle", 150.0);          // ячейка «успокоилась», если не менялась столько мс
@@ -364,7 +366,9 @@ public final class Cfg {
         d.put("mIdleStop", 0.0);          // остановиться, если соединять нечего столько минут (0 — ждать)
         d.put("mStopMerges", 0.0);        // стоп после N соединений (0 — выкл.)
         d.put("mGuardField", true);       // пауза, если поле перестало распознаваться
-        d.put("mWinCheck", true);         // раз в 10 с проверять окна наград и закрывать их
+        d.put("mWinCheck", true);         // периодически проверять окна наград (по тексту) и закрывать их
+        d.put("mWinEvery", 8.0);          // как часто, секунд
+        d.put("mRewardAuto", true);       // забирать награды и закрывать окна по виду: жёлтая кнопка «Забрать», белый крестик
         return d;
     }
 }

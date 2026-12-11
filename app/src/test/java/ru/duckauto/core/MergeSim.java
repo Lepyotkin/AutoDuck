@@ -5,8 +5,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.regex.Pattern;
 
+import ru.duckauto.core.Types.Item;
 import ru.duckauto.core.Types.Stopped;
+import ru.duckauto.core.Types.Zone;
 
 /**
  * Имитация поля мерджа: сетка ячеек с предметами разных типов. Снимок экрана рисуется в половинном размере с шумом,
@@ -25,6 +28,11 @@ public class MergeSim extends SimDevice {
     public double dropProb;                // доля жестов, которые «не дошли» до игры
     public boolean frameOk = true;         // снимки доступны
     public boolean overlay;                // что-то перекрывает поле (окно)
+    public int reward;                     // окно награды: 1 — жёлтая кнопка внизу, 2 — крестик справа вверху
+    public boolean rewardSticky;           // окно награды не закрывается нажатием
+    public String rewardLabel;             // надпись на кнопке (для проверки «это покупка»)
+    public int rewardTaps;                 // сколько раз нажали на кнопку/крестик награды
+    public boolean rewardCover = true;     // окно награды закрывает поле (иначе поле видно, как при «мелкой» награде)
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
     public final List<Integer> mergedTypes = new ArrayList<>();
     public final Map<Integer, Integer> mergedByType = new HashMap<>();
@@ -120,6 +128,26 @@ public class MergeSim extends SimDevice {
         return true;
     }
 
+    @Override public synchronized void tap(int x, int y, int pressMs) {
+        super.tap(x, y, pressMs);
+        boolean hit = (reward == 1 && x >= 0.22 * w && x <= 0.78 * w && y >= 0.79 * h && y <= 0.85 * h)
+            || (reward == 2 && Math.abs(x - 0.88 * w) <= 0.04 * w && Math.abs(y - 0.20 * h) <= 0.04 * w);
+        if (hit) {
+            rewardTaps++;
+            events.add("reward-tap");
+            if (!rewardSticky) reward = 0;
+        }
+    }
+
+    @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
+        List<Item> out = super.scan(re, maxLen, zone, gameOnly);
+        if (reward == 1 && rewardLabel != null && rewardLabel.length() <= maxLen && re.matcher(rewardLabel).find()) {
+            Item it = new Item(rewardLabel, 0.5 * w, 0.82 * h);
+            if (zone == null || zone.contains(it.cx, it.cy)) out.add(it);
+        }
+        return out;
+    }
+
     // ---------- снимок ----------
     private static int mix(int a, int b, int c) {
         int h = a * 73856093 ^ b * 19349663 ^ c * 83492791;
@@ -141,7 +169,7 @@ public class MergeSim extends SimDevice {
         sleep(8);   // съёмка стоит времени
         int[] px = bg.clone();
         double cw = (fx2 - fx1) * fw / cols, ch = (fy2 - fy1) * fh / rows;
-        int busyWin = (win != null || popup || overlay) ? 1 : 0;
+        int busyWin = (win != null || popup || overlay || (reward != 0 && rewardCover)) ? 1 : 0;
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
                 int idx = r * cols + c, type = board[idx];
@@ -167,6 +195,18 @@ public class MergeSim extends SimDevice {
                         px[y * fw + x] = (rr << 16) | (gg << 8) | bb;
                     }
                 }
+            }
+        }
+        // окно награды: жёлтая кнопка или белый крестик
+        if (reward == 1) {
+            for (int y = (int) (0.79 * fh); y < (int) (0.85 * fh); y++)
+                for (int x = (int) (0.22 * fw); x < (int) (0.78 * fw); x++) px[y * fw + x] = 0xF0CD3C;
+        } else if (reward == 2) {
+            int sz = (int) Math.round(0.04 * fw), x0 = (int) Math.round(0.88 * fw) - sz / 2, y0 = (int) Math.round(0.20 * fh) - sz / 2;
+            for (int i = 0; i < sz; i++) for (int t = -1; t <= 1; t++) {
+                int a = x0 + i + t, b = x0 + sz - 1 - i + t, yy = y0 + i;
+                if (a >= x0 && a < x0 + sz) px[yy * fw + a] = 0xFFFFFF;
+                if (b >= x0 && b < x0 + sz) px[yy * fw + b] = 0xFFFFFF;
             }
         }
         // панель управления поверх экрана

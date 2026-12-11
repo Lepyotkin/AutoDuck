@@ -413,7 +413,7 @@ public final class Feed {
 
     /** Один проход: смотрит утку, кормит, листает дальше — пока утки не кончатся. */
     End body() {
-        int unknownRow = 0, winRow = 0;
+        int unknownRow = 0, winRow = 0, busyRow = 0;
         feedEnd = null;
         bot.sleep(150);
         int maxDucks = cfg.i("maxDucks");
@@ -469,6 +469,14 @@ public final class Feed {
             if (s.sale) { st.sale++; bot.say("#" + i + ": на продаже — пропуск" + tm); nextDuck(); continue; }
             if (s.breed) { st.breed++; bot.say("#" + i + ": готова к разведению — пропуск" + tm); nextDuck(); continue; }
 
+            if (s.busy) {
+                // несколько «занятых» уток подряд — подозрительно: показываем, по какой надписи, чтобы её можно было убрать в настройках
+                if (++busyRow == 3) {
+                    String m = "3 «занятые» утки подряд — сработала надпись «" + s.busyText + "». Если утки не занятые, уберите её: Настройки → Кормление → Надписи «утка занята»";
+                    dev.log("feed", m);
+                    bot.toast(m);
+                }
+            } else busyRow = 0;
             int n = s.busy ? cfg.i("busyClicks") : reader.clicksFor(s);
             String label = "#" + i + " " + reader.describe(s);
             // Цена кормления выше предела из калькулятора — утка ещё не готова, не кликаем, листаем дальше
