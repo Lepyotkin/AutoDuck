@@ -135,6 +135,14 @@ public final class MainActivity extends Activity {
         c3.addView(Ui.button(this, "🧩  Настроить мердж: поле и предметы", Ui.BLUE, new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, MergeActivity.class)); }
         }));
+        c3.addView(Ui.button(this, "🔲  Показать панель", Ui.GRAY, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Engine e = Engine.get();
+                if (e == null) { Ui.info(MainActivity.this, "Служба выключена", "Сначала включите службу «Duck Auto» в спецвозможностях."); return; }
+                e.panel.reopen(true);
+                Toast.makeText(MainActivity.this, "Панель вернулась на место", Toast.LENGTH_SHORT).show();
+            }
+        }));
         tvState = Ui.text(this, "", 13.5f, Ui.TEXT, false);
         tvState.setPadding(0, Ui.dp(this, 8), 0, 0);
         c3.addView(tvState);

@@ -264,7 +264,8 @@ public final class Cfg {
         // ----- общие -----
         d.put("mode", "feed");            // режим по умолчанию: feed | ads | merge | sort
         d.put("panelX", -1.0); d.put("panelY", -1.0);
-        d.put("panelMini", false);
+        d.put("panelArrow", false);       // панель свёрнута в стрелку у края
+        d.put("panelSide", "l");          // у какого края стрелка: l | r
         d.put("panelAlways", false);      // панель видна не только в игре
         d.put("panelScale", 1.0);
         d.put("panelAlpha", 1.0);

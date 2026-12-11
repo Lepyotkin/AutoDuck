@@ -17,7 +17,8 @@ import ru.duckauto.core.Bot;
 import ru.duckauto.core.Cfg;
 
 /**
- * Плавающая панель поверх игры: ▶/⏸, ■, режим, настройки, свернуть, перетаскивание.
+ * Плавающая панель поверх игры: ▶/⏸, ■, режим, настройки, перетаскивание. «◂» сворачивает её в маленькую стрелку у края экрана
+ * (касание стрелки разворачивает, стрелку можно перетащить), «✕» закрывает совсем — вернуть можно из приложения.
  * Окно типа «overlay службы спецвозможностей» — отдельное разрешение «поверх других окон» не нужно.
  */
 final class Panel {
@@ -32,10 +33,11 @@ final class Panel {
     private final float density;
 
     private LinearLayout root, row;
-    private TextView status, handle, bMode, bPlay, bStop, bMenu, bMin;
+    private TextView status, handle, bMode, bPlay, bStop, bMenu, bMin, bClose, arrow;
     private WindowManager.LayoutParams lp;
     private volatile int[] rect;
-    private boolean added, mini, visible = true;
+    private boolean added, collapsed, visible = true, closed, fitAfterLayout;
+    private boolean right;   // стрелка у правого края
     private boolean keepOn;
 
     Panel(DuckService svc, Cfg cfg, Bot bot) {
@@ -44,7 +46,8 @@ final class Panel {
         this.bot = bot;
         this.wm = (WindowManager) svc.getSystemService(android.content.Context.WINDOW_SERVICE);
         this.density = svc.getResources().getDisplayMetrics().density;
-        this.mini = cfg.b("panelMini");
+        this.collapsed = cfg.b("panelArrow");
+        this.right = "r".equals(cfg.s("panelSide"));
     }
 
     private int dp(float v) { return (int) (v * density + 0.5f); }
@@ -55,7 +58,7 @@ final class Panel {
         return dm;
     }
 
-    int[] rect() { return visible ? rect : null; }
+    int[] rect() { return visible && !closed ? rect : null; }
 
     // ---------- построение ----------
     private static GradientDrawable round(int color, float r) {
@@ -122,19 +125,21 @@ final class Panel {
                 if (e != null) e.openApp();
             }
         });
-        bMin = button("—", 0xFF3A3947, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                mini = !mini;
-                cfg.set("panelMini", Boolean.valueOf(mini));
-                update();
-            }
+        bMin = button("◂", 0xFF3A3947, new View.OnClickListener() {
+            @Override public void onClick(View v) { collapse(); }
         });
+        bMin.setMinWidth(dp(34));
+        bClose = button("✕", 0xFF6A2B2B, new View.OnClickListener() {
+            @Override public void onClick(View v) { close(); }
+        });
+        bClose.setMinWidth(dp(34));
         row.addView(handle);
         row.addView(bMode);
         row.addView(bPlay);
         row.addView(bStop);
         row.addView(bMenu);
         row.addView(bMin);
+        row.addView(bClose);
         root.addView(row);
 
         status = new TextView(svc);
@@ -146,7 +151,17 @@ final class Panel {
         status.setText("Duck Auto готов. Откройте экран кормления и нажмите ▶");
         root.addView(status);
 
+        // свёрнутая панель: одна маленькая стрелка у края
+        arrow = new TextView(svc);
+        arrow.setTextSize(22);
+        arrow.setTextColor(Color.WHITE);
+        arrow.setGravity(Gravity.CENTER);
+        arrow.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(52)));
+        arrow.setVisibility(View.GONE);
+        root.addView(arrow);
+
         setupDrag();
+        setupArrow();
 
         DisplayMetrics dm = screen();
         lp = new WindowManager.LayoutParams(
@@ -160,6 +175,7 @@ final class Panel {
         lp.x = px >= 0 ? (int) (px * dm.widthPixels) : dp(8);
         lp.y = py >= 0 ? (int) (py * dm.heightPixels) : (int) (dm.heightPixels * 0.10);
         keepClamped(dm);
+        if (collapsed) snapArrow(dm);
         try {
             wm.addView(root, lp);
             added = true;
@@ -168,7 +184,23 @@ final class Panel {
             return;
         }
         root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) { updateRect(); }
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (fitAfterLayout && !collapsed && root.getWidth() > 0) {
+                    // только что развернули у края: панель должна целиком уместиться на экране
+                    fitAfterLayout = false;
+                    DisplayMetrics dm = screen();
+                    int nx = Math.max(0, Math.min(dm.widthPixels - root.getWidth(), lp.x));
+                    int ny = Math.max(0, Math.min(dm.heightPixels - root.getHeight(), lp.y));
+                    if (nx != lp.x || ny != lp.y) {
+                        lp.x = nx;
+                        lp.y = ny;
+                        try { wm.updateViewLayout(root, lp); } catch (RuntimeException ex) { /* окна нет */ }
+                    }
+                    cfg.set("panelX", Double.valueOf(lp.x / (double) dm.widthPixels));
+                    cfg.set("panelY", Double.valueOf(lp.y / (double) dm.heightPixels));
+                }
+                updateRect();
+            }
         });
         update();
     }
@@ -212,6 +244,108 @@ final class Panel {
         });
     }
 
+    // ---------- стрелка и закрытие ----------
+    /** Стрелка прижимается к левому или правому краю; y — как у панели. */
+    private void snapArrow(DisplayMetrics dm) {
+        lp.x = right ? dm.widthPixels - dp(30) : 0;
+        lp.y = Math.max(0, Math.min(dm.heightPixels - dp(52), lp.y));
+    }
+
+    private void collapse() {
+        DisplayMetrics dm = screen();
+        int w = root.getWidth() > 0 ? root.getWidth() : dp(240);
+        right = lp.x + w / 2 > dm.widthPixels / 2;
+        collapsed = true;
+        cfg.set("panelArrow", Boolean.TRUE);
+        cfg.set("panelSide", right ? "r" : "l");
+        snapArrow(dm);
+        applyState();
+        try { wm.updateViewLayout(root, lp); } catch (RuntimeException e) { /* окна нет */ }
+        updateRect();
+    }
+
+    private void expand() {
+        DisplayMetrics dm = screen();
+        collapsed = false;
+        cfg.set("panelArrow", Boolean.FALSE);
+        // у правого края панель выезжает влево: сначала просим «как можно правее», после разметки подгоняем (fitAfterLayout)
+        lp.x = right ? dm.widthPixels : dp(4);
+        fitAfterLayout = true;
+        applyState();
+        try { wm.updateViewLayout(root, lp); } catch (RuntimeException e) { /* окна нет */ }
+    }
+
+    private void setupArrow() {
+        arrow.setOnTouchListener(new View.OnTouchListener() {
+            float sx, sy;
+            int oy;
+            boolean moved;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                DisplayMetrics dm = screen();
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        sx = e.getRawX(); sy = e.getRawY(); oy = lp.y; moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!moved && Math.hypot(e.getRawX() - sx, e.getRawY() - sy) < dp(8)) return true;
+                        moved = true;
+                        right = e.getRawX() > dm.widthPixels / 2f;
+                        lp.y = oy + (int) (e.getRawY() - sy);
+                        snapArrow(dm);
+                        arrow.setText(right ? "‹" : "›");
+                        try { wm.updateViewLayout(root, lp); } catch (RuntimeException ex) { /* окна нет */ }
+                        updateRect();
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (moved) {
+                            cfg.set("panelSide", right ? "r" : "l");
+                            cfg.set("panelY", Double.valueOf(lp.y / (double) dm.heightPixels));
+                        } else expand();
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
+    /** Закрывает панель совсем; бот при этом продолжает работать. Вернуть — «Показать панель» в приложении. */
+    void close() {
+        closed = true;
+        applyVisibility();
+        bot.dev.toast(bot.isRunning()
+            ? "Панель закрыта, бот продолжает работать. Остановить и вернуть панель — в приложении Duck Auto"
+            : "Панель закрыта. Вернуть: приложение Duck Auto → «Показать панель»");
+    }
+
+    /** Снова показывает закрытую панель (развёрнутой). resetPos — вернуть на место по умолчанию (если потерялась). */
+    void reopen(final boolean resetPos) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                if (!closed && !resetPos) return;
+                closed = false;
+                if (resetPos && lp != null) {
+                    DisplayMetrics dm = screen();
+                    lp.x = dp(8);
+                    lp.y = (int) (dm.heightPixels * 0.10);
+                    right = false;
+                    collapsed = false;
+                    cfg.set("panelArrow", Boolean.FALSE);
+                    fitAfterLayout = true;
+                    try { if (added) wm.updateViewLayout(root, lp); } catch (RuntimeException e) { /* окна нет */ }
+                }
+                applyVisibility();
+                applyState();
+            }
+        });
+    }
+
+    private void applyVisibility() {
+        main.post(new Runnable() {
+            @Override public void run() { if (root != null) root.setVisibility(visible && !closed ? View.VISIBLE : View.GONE); }
+        });
+    }
+
     // ---------- действия ----------
     private int modeIndex() {
         String m = cfg.s("mode");
@@ -250,10 +384,14 @@ final class Panel {
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");
         bPlay.setBackground(round(!run || pause ? 0xFF2E7D32 : 0xFFF9A825, dp(10)));
         bStop.setVisibility(run ? View.VISIBLE : View.GONE);
-        bMenu.setVisibility(mini ? View.GONE : View.VISIBLE);
-        bMode.setVisibility(mini ? View.GONE : View.VISIBLE);
-        bMin.setText(mini ? "+" : "—");
-        status.setVisibility(mini ? View.GONE : View.VISIBLE);
+        row.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+        status.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+        arrow.setVisibility(collapsed ? View.VISIBLE : View.GONE);
+        arrow.setText(right ? "‹" : "›");
+        // цвет стрелки показывает состояние: серая — стоит, зелёная — работает, жёлтая — пауза
+        arrow.setBackground(round(!run ? 0xE63A3947 : pause ? 0xE6F9A825 : 0xE62E7D32, dp(10)));
+        root.setBackground(collapsed ? null : round(0xE61C1B22, dp(14)));
+        root.setPadding(collapsed ? 0 : dp(4), collapsed ? 0 : dp(4), collapsed ? 0 : dp(4), collapsed ? 0 : dp(4));
         // Пока бот работает, экран не гаснет
         if (run != keepOn && lp != null && added) {
             keepOn = run;
@@ -268,7 +406,7 @@ final class Panel {
         main.post(new Runnable() {
             @Override public void run() {
                 visible = v;
-                if (root != null) root.setVisibility(v ? View.VISIBLE : View.GONE);
+                if (root != null) root.setVisibility(v && !closed ? View.VISIBLE : View.GONE);
             }
         });
     }

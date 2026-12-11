@@ -77,6 +77,7 @@ final class Engine {
     String start(String mode) {
         String p = problem(mode);
         if (p != null) return p;
+        panel.reopen(false);   // запуск из приложения — закрытая панель возвращается
         if (!bot.start(mode)) return "Уже работает";
         return null;
     }
