@@ -1112,26 +1112,46 @@ public final class Merge {
     }
 
     /** Разбор надписей карточки. rowTol — на сколько пикселей по вертикали надписи считаются одной строкой. */
-    public static Card parseCard(List<Item> its, double rowTol) {
+    public static final String CARD_IGNORE = "БОНУС|СЛЕДУЮЩ|СОЕДИНИ|ОТКРЫТЬ|СДАТЬ|ШАНС|ДЖЕКПОТ|^[a-z ]+$";
+
+    private static Pattern ignorePattern(String re) {
+        try { return Pattern.compile(re == null || re.isEmpty() ? "(?!)" : re, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
+        catch (RuntimeException e) { return Pattern.compile(CARD_IGNORE, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
+    }
+
+    private static boolean hasLetters(String t) {
+        int n = 0;
+        for (int i = 0; i < t.length(); i++) if (Character.isLetter(t.charAt(i))) n++;
+        return n >= 2;
+    }
+
+    public static Card parseCard(List<Item> its, double rowTol) { return parseCard(its, rowTol, CARD_IGNORE); }
+
+    /**
+     * ignore — шаблон надписей, которые лежат «под» карточкой (в дереве экрана они остаются, хотя не видны): «БОНУС СТАИ»,
+     * «СЛЕДУЮЩЕЕ ЯЙЦО…», «СОЕДИНИ УР. 1-2» и т. п. Название — ближайшая слева от «[N]» надпись той же строки, не из этого списка.
+     */
+    public static Card parseCard(List<Item> its, double rowTol, String ignore) {
+        Pattern skip = ignorePattern(ignore);
         Card c = new Card();
         List<Item> l = new ArrayList<>(its);
         Collections.sort(l, new Comparator<Item>() {
             @Override public int compare(Item a, Item b) { return a.cy != b.cy ? Double.compare(a.cy, b.cy) : Double.compare(a.cx, b.cx); }
         });
-        for (Item it : l) c.texts.add(it.t);
+        for (Item it : l) c.texts.add(it.t + "  @" + Math.round(it.cx) + "," + Math.round(it.cy));
         for (Item it : l) {
             java.util.regex.Matcher m = LEVEL.matcher(it.t);
             if (!m.find()) continue;
             String before = tidy(it.t.substring(0, m.start()));
-            if (before.isEmpty()) {   // «[6]» отдельной надписью — название слева в той же строке
-                List<Item> left = new ArrayList<>();
-                for (Item o : l) if (o != it && !LEVEL.matcher(o.t).find() && Math.abs(o.cy - it.cy) <= rowTol && o.cx < it.cx) left.add(o);
-                Collections.sort(left, new Comparator<Item>() {
-                    @Override public int compare(Item a, Item b) { return Double.compare(a.cx, b.cx); }
-                });
-                StringBuilder b = new StringBuilder();
-                for (Item o : left) { if (b.length() > 0) b.append(' '); b.append(o.t); }
-                before = tidy(b.toString());
+            if (!hasLetters(before) || skip.matcher(before).find()) {   // «[6]» отдельной надписью — название слева в той же строке
+                Item best = null;
+                for (Item o : l) {
+                    if (o == it || LEVEL.matcher(o.t).find() || Math.abs(o.cy - it.cy) > rowTol || o.cx >= it.cx) continue;
+                    String t = tidy(o.t);
+                    if (!hasLetters(t) || skip.matcher(t).find()) continue;
+                    if (best == null || o.cx > best.cx) best = o;
+                }
+                before = best == null ? "" : tidy(best.t);
             }
             int lv;
             try { lv = Integer.parseInt(m.group(1)); } catch (NumberFormatException e) { continue; }
@@ -1154,7 +1174,8 @@ public final class Merge {
     /** Читает карточку, которая сейчас показана внизу (после нажатия на предмет). */
     public Card readCard() {
         List<Item> its = dev.scan(Pattern.compile(".+", Pattern.DOTALL), 90, cardZonePx(), cfg.b("readGameOnly"));
-        return parseCard(its == null ? new ArrayList<Item>() : its, dev.size().h * 0.012);
+        String ig = cfg.s("mCardIgnore");
+        return parseCard(its == null ? new ArrayList<Item>() : its, dev.size().h * 0.012, ig == null ? CARD_IGNORE : ig);
     }
 
     /** Результат опроса одной группы ячеек. */

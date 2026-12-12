@@ -320,6 +320,24 @@ public class MergeTests {
         its.add(new Types.Item("ШАНС ПОЛУЧИТЬ 100000", 300, 2100));
         c = Merge.parseCard(its, 30);
         check(c.ok() && c.category.equals("Яйцо") && c.level == 12, "«[12]» отдельно: " + c.category + " " + c.level);
+        // спрятанные «за» карточкой надписи не примешиваются к названию (как на настоящем экране)
+        its.clear();
+        its.add(new Types.Item("БОНУС СТАИ", 250, 1905));
+        its.add(new Types.Item("МАЛЫЙ ПИР", 230, 1900));
+        its.add(new Types.Item("60", 440, 1900));
+        its.add(new Types.Item("[4]", 350, 1900));
+        its.add(new Types.Item("СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270", 700, 1905));
+        its.add(new Types.Item("egg", 400, 2040));
+        c = Merge.parseCard(its, 30);
+        check(c.ok() && c.category.equals("Малый пир") && c.level == 4, "название без «БОНУС СТАИ»: " + c.category);
+        its.clear();
+        its.add(new Types.Item("ЯЙЦО ЛЮБВИ", 260, 2060));
+        its.add(new Types.Item("[6]", 400, 2060));
+        its.add(new Types.Item("131-178", 500, 2060));
+        its.add(new Types.Item("СОЕДИНИ УР. 1-2", 250, 2065));
+        its.add(new Types.Item("heart", 460, 2060));
+        c = Merge.parseCard(its, 30);
+        check(c.ok() && c.category.equals("Яйцо любви") && c.level == 6, "название без «СОЕДИНИ УР. 1-2»: " + c.category);
         its.clear();
         its.add(new Types.Item("СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270", 300, 1900));
         check(!Merge.parseCard(its, 30).ok(), "без скобок — не карточка");
