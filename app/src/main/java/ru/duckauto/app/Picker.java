@@ -182,6 +182,20 @@ final class Picker {
             for (int i = 1; i < cols; i++) { float x = x1 + (x2 - x1) * i / cols; halo(c, x, y1, x, y2, p, 0xFFFFEB3B, 1.5f); }
             for (int j = 1; j < rows; j++) { float y = y1 + (y2 - y1) * j / rows; halo(c, x1, y, x2, y, p, 0xFFFFEB3B, 1.5f); }
         }
+        if (rows > 0 && cols > 0) {
+            // точки в центрах ячеек — именно сюда бот ставит палец; они должны лежать на предметах
+            p.setStyle(Paint.Style.FILL);
+            float r = 4.5f * d;
+            for (int j = 0; j < rows; j++) {
+                for (int i = 0; i < cols; i++) {
+                    float cx = x1 + (x2 - x1) * (i + 0.5f) / cols, cy = y1 + (y2 - y1) * (j + 0.5f) / rows;
+                    p.setColor(0xCC000000);
+                    c.drawCircle(cx, cy, r + 1.5f * d, p);
+                    p.setColor(0xFFFF1744);
+                    c.drawCircle(cx, cy, r, p);
+                }
+            }
+        }
         float w = 2.5f;
         halo(c, x1, y1, x2, y1, p, sel == 3 ? 0xFFFF9100 : 0xFF00E676, sel == 3 ? 5 : w);
         halo(c, x1, y2, x2, y2, p, sel == 4 ? 0xFFFF9100 : 0xFF00E676, sel == 4 ? 5 : w);

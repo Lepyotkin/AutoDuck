@@ -156,11 +156,15 @@ final class AndroidDevice implements Device {
     }
 
     // ---------- жесты ----------
+    private volatile boolean lastCancelled;
+    private int cancelLogs;
+
     private boolean dispatch(GestureDescription g, long expectMs) {
         final CountDownLatch done = new CountDownLatch(1);
+        lastCancelled = false;
         boolean accepted = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
             @Override public void onCompleted(GestureDescription gd) { done.countDown(); }
-            @Override public void onCancelled(GestureDescription gd) { done.countDown(); }
+            @Override public void onCancelled(GestureDescription gd) { lastCancelled = true; done.countDown(); }
         }, main);
         if (!accepted) return false;
         try {
@@ -168,6 +172,7 @@ final class AndroidDevice implements Device {
         } catch (InterruptedException e) {
             throw new Stopped();
         }
+        if (lastCancelled && cancelLogs++ < 5) Logger.log("gesture", "жест отменён системой (штрихов: " + g.getStrokeCount() + ")");
         return true;
     }
 
@@ -221,28 +226,46 @@ final class AndroidDevice implements Device {
         }
     }
 
-    /** Добавляет перетаскивание в жест, начиная с startMs: палец стоит holdMs, затем за moveMs идёт в конец. Возвращает момент окончания. */
-    private long addDrag(GestureDescription.Builder b, int x1, int y1, int x2, int y2, long startMs, int holdMs, int moveMs) {
-        int mv = Math.max(10, moveMs), hold = Math.max(0, holdMs);
+    /** Простое перетаскивание одним штрихом: палец идёт по прямой за moveMs. Несколько таких штрихов можно собрать в один жест. */
+    private long addDrag(GestureDescription.Builder b, int x1, int y1, int x2, int y2, long startMs, int moveMs) {
+        int mv = Math.max(10, moveMs);
         Path move = new Path();
         move.moveTo(x1, y1);
         move.lineTo(x2, y2);
-        if (hold > 0 && Build.VERSION.SDK_INT >= 26) {
-            // удержание и перенос — две части одного касания: палец не отрывается
-            GestureDescription.StrokeDescription s1 = new GestureDescription.StrokeDescription(point(x1, y1), startMs, hold, true);
-            GestureDescription.StrokeDescription s2 = s1.continueStroke(move, startMs + hold, mv, false);
-            b.addStroke(s1);
-            b.addStroke(s2);
-        } else {
-            b.addStroke(new GestureDescription.StrokeDescription(move, startMs, hold + mv));
+        b.addStroke(new GestureDescription.StrokeDescription(move, startMs, mv));
+        return startMs + mv;
+    }
+
+    /**
+     * Перетаскивание с удержанием: сначала палец стоит на предмете holdMs, потом идёт к цели. Так Android продолжает касание
+     * между двумя жестами: первый (willContinue) держит палец, второй — продолжает его. Пачкой такое не собрать.
+     * false — не вышло (система не приняла жест или он отменён).
+     */
+    private boolean holdDrag(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
+        if (Build.VERSION.SDK_INT < 26) return false;
+        try {
+            int hold = Math.max(10, holdMs), mv = Math.max(10, moveMs);
+            GestureDescription.StrokeDescription s1 = new GestureDescription.StrokeDescription(point(x1, y1), 0, hold, true);
+            GestureDescription.Builder b1 = new GestureDescription.Builder();
+            b1.addStroke(s1);
+            if (!dispatch(b1.build(), hold) || lastCancelled) return false;
+            Path move = new Path();
+            move.moveTo(x1, y1);
+            move.lineTo(x2, y2);
+            GestureDescription.Builder b2 = new GestureDescription.Builder();
+            b2.addStroke(s1.continueStroke(move, 0, mv, false));
+            return dispatch(b2.build(), mv) && !lastCancelled;
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            Logger.log("gesture", "перетаскивание с удержанием: " + e);
+            return false;
         }
-        return startMs + hold + mv;
     }
 
     @Override public void drag(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
+        if (holdMs > 0 && holdDrag(x1, y1, x2, y2, holdMs, moveMs)) return;
         try {
             GestureDescription.Builder b = new GestureDescription.Builder();
-            long end = addDrag(b, x1, y1, x2, y2, 0, holdMs, moveMs);
+            long end = addDrag(b, x1, y1, x2, y2, 0, moveMs);
             if (!dispatch(b.build(), end)) Logger.log("gesture", "перетаскивание отклонено системой");
         } catch (IllegalArgumentException e) {
             Logger.log("gesture", "перетаскивание: " + e);
@@ -250,14 +273,22 @@ final class AndroidDevice implements Device {
     }
 
     @Override public boolean dragBatch(int[][] segs, int holdMs, int moveMs, int gapMs) {
-        int per = Math.max(1, GestureDescription.getMaxStrokeCount() / 2);   // у перетаскивания до двух частей
+        if (holdMs > 0) {
+            // удержание не собрать в пачку — тянем по одному
+            for (int i = 0; i < segs.length; i++) {
+                drag(segs[i][0], segs[i][1], segs[i][2], segs[i][3], holdMs, moveMs);
+                if (i + 1 < segs.length && gapMs > 0) sleep(gapMs);
+            }
+            return true;
+        }
+        int per = Math.max(1, GestureDescription.getMaxStrokeCount());
         try {
             for (int from = 0; from < segs.length; from += per) {
                 GestureDescription.Builder b = new GestureDescription.Builder();
                 long t = 0;
                 int to = Math.min(segs.length, from + per);
                 for (int i = from; i < to; i++) {
-                    t = addDrag(b, segs[i][0], segs[i][1], segs[i][2], segs[i][3], t, holdMs, moveMs);
+                    t = addDrag(b, segs[i][0], segs[i][1], segs[i][2], segs[i][3], t, moveMs);
                     if (i + 1 < to) t += Math.max(0, gapMs);
                 }
                 if (!dispatch(b.build(), t)) return false;

@@ -27,6 +27,8 @@ public class MergeSim extends SimDevice {
     public long animMs = 350;
     public double dropProb;                // доля жестов, которые «не дошли» до игры
     public boolean frameOk = true;         // снимки доступны
+    public boolean needHold, noHold;       // игра принимает жест только с удержанием / только без него
+    public int ignoredDrags, holdDrags;    // жесты, которые игра не приняла; жесты с удержанием
     public boolean overlay;                // что-то перекрывает поле (окно)
     public int reward;                     // окно награды: 1 — жёлтая кнопка внизу, 2 — крестик справа вверху
     public boolean rewardSticky;           // окно награды не закрывается нажатием
@@ -97,6 +99,8 @@ public class MergeSim extends SimDevice {
     @Override public synchronized void drag(int x1, int y1, int x2, int y2, int holdMs, int moveMs) {
         drags++;
         sleep(holdMs + moveMs);
+        if (holdMs > 0) holdDrags++;
+        if ((needHold && holdMs <= 0) || (noHold && holdMs > 0)) { ignoredDrags++; return; }
         if (dropProb > 0 && rng.nextDouble() < dropProb) { lostDrops++; return; }
         int a = cellAt(x1, y1), b = cellAt(x2, y2);
         if (a < 0 || b < 0 || a == b) return;

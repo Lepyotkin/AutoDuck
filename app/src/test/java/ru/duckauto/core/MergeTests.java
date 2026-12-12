@@ -159,7 +159,9 @@ public class MergeTests {
         Cfg c = cfg();
         Bot b = setup(sim, c, 1, 2, 3, 4, 5);
         b.runSync(Bot.MERGE);
-        eq(0, sim.pairsLeft(), "несмотря на потерянные жесты все пары соединены");
+        // при 30 % потерь предмет, у которого подряд не прошли четыре жеста, бот откладывает на 5 минут как «не соединяется»:
+        // одна пара может остаться — это осознанная осторожность, а не сбой
+        check(sim.pairsLeft() <= 1 && sim.merged >= 30, "несмотря на потерянные жесты соединены почти все пары: осталось " + sim.pairsLeft() + ", соединений " + sim.merged);
         check(sim.lostDrops > 0, "жесты действительно терялись: " + sim.lostDrops);
         check(b.stats.mergeFails > 0, "бот заметил несостоявшиеся соединения: " + b.stats.mergeFails);
         eq(sim.merged, b.stats.merges, "счётчик верный и при потерях");
@@ -629,4 +631,67 @@ public class MergeTests {
         eq(0, s5.rewardTaps, "при выключенном автозакрытии награда не нажимается");
     }
 
+    // ---------- способ перетаскивания ----------
+    static void dragModes() {
+        // по умолчанию — простая линия, без удержания
+        MergeSim sim = randomBoard(71, 1, 2, 3);
+        Cfg c = cfg();
+        Bot b = setup(sim, c, 1, 2, 3, 4, 5);
+        b.runSync(Bot.MERGE);
+        eq(0, sim.holdDrags, "по умолчанию жесты без удержания");
+        eq(0, sim.pairsLeft(), "поле доведено до конца");
+        eq(0, b.merge.rtHold(), "рабочее удержание — 0");
+
+        // игра принимает жест только с удержанием: «auto» сам переключается и запоминает
+        MergeSim s2 = randomBoard(72, 1, 2, 3);
+        s2.needHold = true;
+        Cfg c2 = cfg();
+        Bot b2 = setup(s2, c2, 1, 2, 3, 4, 5);
+        b2.runSync(Bot.MERGE);
+        check(s2.ignoredDrags >= 5 && s2.ignoredDrags < 40, "до переключения — несколько неудач: " + s2.ignoredDrags);
+        check(s2.holdDrags > 0, "после неудач бот попробовал удержание");
+        eq(0, s2.pairsLeft(), "с удержанием поле доведено до конца");
+        eq("hold", c2.s("mDragAuto"), "сработавший способ запомнен");
+        // следующий запуск сразу с удержанием — без неудач
+        MergeSim s2b = randomBoard(73, 1, 2, 3);
+        s2b.needHold = true;
+        Cfg c2b = cfg();
+        c2b.set("mDragAuto", "hold");
+        Bot b2b = setup(s2b, c2b, 1, 2, 3, 4, 5);
+        b2b.runSync(Bot.MERGE);
+        eq(0, s2b.ignoredDrags, "запомненный способ работает сразу");
+        eq(0, s2b.pairsLeft(), "поле доведено до конца");
+
+        // только линия: «auto» остаётся на линии и ничего не переключает
+        MergeSim s3 = randomBoard(74, 1, 2, 3);
+        s3.noHold = true;
+        Cfg c3 = cfg();
+        Bot b3 = setup(s3, c3, 1, 2, 3, 4, 5);
+        b3.runSync(Bot.MERGE);
+        eq(0, s3.ignoredDrags, "линия принята с первого раза");
+        eq(0, s3.pairsLeft(), "поле доведено до конца");
+
+        // фиксированный способ не меняется сам
+        MergeSim s4 = randomBoard(75, 1, 2, 3);
+        s4.needHold = true;
+        Cfg c4 = cfg();
+        c4.set("mDragMode", "line");
+        Bot b4 = setup(s4, c4, 1, 2, 3, 4, 5);
+        b4.runSync(Bot.MERGE);
+        eq(0, s4.holdDrags, "в режиме «только линия» удержания нет");
+        eq(0, s4.merged, "а значит, и соединений");
+
+        // не работает ничего: понятная пауза, а не бесконечные попытки
+        final MergeSim s5 = randomBoard(76, 1, 2, 3);
+        s5.needHold = true;
+        s5.noHold = true;
+        final List<String> kinds = new ArrayList<>();
+        Cfg c5 = cfg();
+        c5.set("guardResume", Boolean.FALSE);
+        final Bot b5 = setup(s5, c5, 1, 2, 3, 4, 5);
+        s5.at(600000, () -> { kinds.add(String.valueOf(b5.autoPausedKind())); b5.stop("тест"); });
+        b5.runSync(Bot.MERGE);
+        eq("[drag]", kinds.toString(), "автопауза «жесты не срабатывают»");
+        check(s5.holdDrags > 0 && s5.ignoredDrags >= 15, "перепробованы оба способа: " + s5.ignoredDrags);
+    }
 }

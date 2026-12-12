@@ -598,6 +598,7 @@ public final class Merge {
     static final class Pend {
         Pair p;
         int[] b0, b1, l0, l1;
+        int gen;            // каким по счёту способом жеста послано (после смены способа старые неудачи не считаются)
         boolean changed;
         long end, lastChange;
     }
@@ -613,12 +614,14 @@ public final class Merge {
     private final Set<String> okEver = new HashSet<>();   // предметы, которые хоть раз успешно соединились
     private int merges, streak, failRecent, rtHold, rtDrag, rtGap, rtDelay;
     private boolean noBatch, healthy;
+    private int autoHold, fails0, switches, gestureLogs, gen;   // способ жеста в режиме «auto» (0 — линия, >0 — с удержанием)
     private int badField, rwSame;
     private double rwX, rwY;
     private long lastSay, lastSeq = -1, nextWin, rwFirst;
 
     /** Рабочие значения скорости (для тестов и статуса). */
     public int rtDrag() { return rtDrag; }
+    public int rtHold() { return rtHold; }
     public int rtGap() { return rtGap; }
 
     void reset() {
@@ -637,12 +640,33 @@ public final class Merge {
         badField = 0;
         rwSame = 0;
         rwFirst = 0;
+        // в режиме «auto» помним способ, который сработал в прошлый раз
+        autoHold = "hold".equals(cfg.s("mDragAuto")) ? holdMs() : 0;
+        fails0 = 0;
+        switches = 0;
+        gestureLogs = 0;
+        gen = 0;
         nextWin = dev.now() + 10000;
         initRuntime();
     }
 
+    private int holdMs() { return cfg.i("mHold") > 0 ? cfg.i("mHold") : 150; }
+
+    private boolean autoDrag() {
+        String m = cfg.s("mDragMode");
+        return !"hold".equals(m) && !"line".equals(m);
+    }
+
+    /** Удержание перед переносом: «line» — нет (простая линия, как в скрипте); «hold» — есть; «auto» — как сработало. */
+    private int baseHold() {
+        String m = cfg.s("mDragMode");
+        if ("hold".equals(m)) return holdMs();
+        if ("line".equals(m)) return 0;
+        return autoHold;
+    }
+
     private void initRuntime() {
-        rtHold = cfg.i("mHold");
+        rtHold = baseHold();
         rtDrag = cfg.i("mDrag");
         rtGap = cfg.i("mGap");
         rtDelay = cfg.i("mDelay");
@@ -675,13 +699,13 @@ public final class Merge {
 
     private void adapt(boolean ok) {
         if (!cfg.b("mAdapt")) return;
-        int bh = cfg.i("mHold"), bd = cfg.i("mDrag"), bg = cfg.i("mGap"), bl = cfg.i("mDelay");
+        int bh = baseHold(), bd = cfg.i("mDrag"), bg = cfg.i("mGap"), bl = cfg.i("mDelay");
         if (ok) {
             streak++;
             if (failRecent > 0) failRecent--;
             if (streak >= 8) {
                 streak = 0;
-                rtHold = Math.max(Math.min(bh, 60), Math.max((int) Math.round(bh * 0.6), (int) Math.round(rtHold * 0.92)));
+                rtHold = bh <= 0 ? 0 : Math.max(Math.min(bh, 60), Math.max((int) Math.round(bh * 0.6), (int) Math.round(rtHold * 0.92)));
                 rtDrag = Math.max(Math.min(bd, 80), Math.max((int) Math.round(bd * 0.6), (int) Math.round(rtDrag * 0.92)));
                 rtGap = Math.max((int) Math.round(bg * 0.5), (int) Math.round(rtGap * 0.9));
                 rtDelay = Math.max((int) Math.round(bl * 0.5), (int) Math.round(rtDelay * 0.9));
@@ -689,7 +713,7 @@ public final class Merge {
         } else {
             streak = 0;
             failRecent = 4;
-            rtHold = Math.min(bh * 2 + 40, (int) Math.round(rtHold * 1.25) + 10);
+            rtHold = bh <= 0 ? 0 : Math.min(bh * 2 + 40, (int) Math.round(rtHold * 1.25) + 10);
             rtDrag = Math.min(bd * 2 + 40, (int) Math.round(rtDrag * 1.25) + 10);
             rtGap = Math.min(bg * 3 + 100, (int) Math.round(rtGap * 1.3) + 10);
             rtDelay = Math.min(bl * 2 + 100, (int) Math.round(rtDelay * 1.25) + 10);
@@ -810,10 +834,16 @@ public final class Merge {
             segs[i] = new int[]{(int) Math.round(p.src.cell.cx), (int) Math.round(p.src.cell.cy),
                                 (int) Math.round(p.dst.cell.cx), (int) Math.round(p.dst.cell.cy)};
             Pend e = new Pend();
+            e.gen = gen;
             e.p = p;
             e.b0 = cellSig(f, p.src.cell);
             e.b1 = cellSig(f, p.dst.cell);
             add.add(e);
+        }
+        if (gestureLogs++ < 4) {
+            StringBuilder sb = new StringBuilder();
+            for (Pair q : ps) sb.append(" (").append(q.src.cell.r).append(",").append(q.src.cell.c).append(")→(").append(q.dst.cell.r).append(",").append(q.dst.cell.c).append(")");
+            dev.log("merge", "жест: " + (rtHold > 0 ? "с удержанием " + rtHold + " мс" : "простая линия") + ", перенос " + rtDrag + " мс," + sb);
         }
         sendDrags(segs);
         long end = dev.now();
@@ -857,9 +887,17 @@ public final class Merge {
                 pairFails.remove(p.key);
                 itemFail.remove(p.it.id);
                 okEver.add(p.it.id);
+                fails0 = 0;
+                if (switches > 0 && autoDrag()) {   // после смены способа соединения пошли — запоминаем, что сработало
+                    switches = 0;
+                    cfg.set("mDragAuto", autoHold > 0 ? "hold" : "line");
+                    dev.log("merge", "способ жеста выбран: " + (autoHold > 0 ? "с удержанием" : "простая линия"));
+                }
                 if (e.l1 != null) learnNext(p.it, e.l1);
             } else {
+                if (e.gen != gen) continue;   // жест послан прежним способом, пока шла смена — это не про нынешний способ
                 bot.stats.mergeFails++;
+                gestureFailed();
                 // предмет, который ещё ни разу не соединялся, скорее всего просто не соединяется (макс. уровень) —
                 // из-за него общую скорость не снижаем
                 if (okEver.contains(p.it.id)) adapt(false);
@@ -879,6 +917,32 @@ public final class Merge {
                 }
             }
         }
+    }
+
+    /**
+     * Пока не получилось ни одного соединения, а жесты не проходят, в режиме «auto» меняем способ: простая линия ↔ с удержанием.
+     * Если не помогло ни то, ни другое — пауза с понятным сообщением.
+     */
+    private void gestureFailed() {
+        if (!okEver.isEmpty() || !autoDrag()) return;
+        if (++fails0 < 5) return;
+        fails0 = 0;
+        if (++switches > 3) {
+            switches = 0;
+            bot.autoPause("drag", "жесты не срабатывают ни с удержанием, ни без. Проверьте, что точки нажатия лежат на предметах («Показать сетку»), и что в игре есть что соединять");
+            return;
+        }
+        autoHold = autoHold > 0 ? 0 : holdMs();
+        gen++;
+        // прежние неудачи — из-за способа, а не из-за предметов: начинаем с чистого листа
+        blocked.clear();
+        pairFails.clear();
+        itemFail.clear();
+        itemBlocked.clear();
+        initRuntime();
+        String m = autoHold > 0 ? "жесты не проходят — пробую с удержанием перед переносом" : "жесты не проходят — пробую простую линию без удержания";
+        dev.log("merge", m);
+        bot.toast(m);
     }
 
     /** Что получилось на месте слияния — запоминаем как следующий предмет цепочки (после двух одинаковых наблюдений). */
