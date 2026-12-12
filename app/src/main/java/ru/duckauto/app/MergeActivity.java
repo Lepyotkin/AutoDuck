@@ -441,21 +441,27 @@ public final class MergeActivity extends Activity {
         }, launch != null ? 1800 : 600);
     }
 
+    /** Неопознанные ячейки поля по кадру: группы одинаковых, с миниатюрами. Общее для кнопки в приложении и на панели. */
+    static List<Cand> candsFrom(Engine e, Frame f) {
+        List<Merge.Cand> found = e.bot.merge.collect(f);
+        List<Cand> out = new ArrayList<>();
+        for (Merge.Cand c : found) {
+            Cand k = new Cand();
+            k.sig = c.sig;
+            k.count = c.count;
+            Frame.Crop cr = f.crop(c.x1, c.y1, c.x2, c.y2);
+            int[] px = new int[cr.px.length];
+            for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | cr.px[i];
+            k.thumb = Bitmap.createBitmap(px, cr.w, cr.h, Bitmap.Config.ARGB_8888);
+            out.add(k);
+        }
+        return out;
+    }
+
     private void snapField() {
         withFrame("Откройте экран мерджа так, чтобы на поле были предметы всех видов (и пустые клетки), и нажмите «Снять».", "📷 Снять", new FrameJob() {
             @Override public void run(Engine e, Frame f) {
-                List<Merge.Cand> found = e.bot.merge.collect(f);
-                List<Cand> out = new ArrayList<>();
-                for (Merge.Cand c : found) {
-                    Cand k = new Cand();
-                    k.sig = c.sig;
-                    k.count = c.count;
-                    Frame.Crop cr = f.crop(c.x1, c.y1, c.x2, c.y2);
-                    int[] px = new int[cr.px.length];
-                    for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | cr.px[i];
-                    k.thumb = Bitmap.createBitmap(px, cr.w, cr.h, Bitmap.Config.ARGB_8888);
-                    out.add(k);
-                }
+                List<Cand> out = candsFrom(e, f);
                 e.cands = out;
                 e.dev.toast(out.isEmpty() ? "Новых предметов не найдено — всё на поле уже известно" : "Найдено видов: " + out.size());
             }

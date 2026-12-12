@@ -135,6 +135,7 @@ public final class SettingsActivity extends Activity {
         tog("recover", "Восстановление после сбоев", "Перезапуск при ошибке; пауза при блокировке экрана");
         num("stopMinutes", "Остановиться через", null, 0, 1440, "мин", false, 1, "не останавливать");
         tog("vibrate", "Вибрация при остановке", null);
+        tog("panelSnap", "Кнопка 📷 «Снять поле» на панели", "Только в режиме «Мердж»: снимает предметы с поля и открывает список найденного. Выключите, чтобы убрать кнопку");
         tog("panelAlways", "Панель видна во всех приложениях", "Иначе — только в игре");
         num("panelAlpha", "Прозрачность панели", "100% — непрозрачная", 0.3, 1, "%", false, 100, null);
 
@@ -180,6 +181,8 @@ public final class SettingsActivity extends Activity {
             @Override public void onClick(View v) {
                 cfg.set(key, Boolean.valueOf(!cfg.b(key)));
                 sw.setChecked(cfg.b(key));
+                Engine en = Engine.get();
+                if (en != null) en.panel.update();   // кнопки панели зависят от настроек
             }
         });
     }

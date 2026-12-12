@@ -33,7 +33,7 @@ final class Panel {
     private final float density;
 
     private LinearLayout root, row;
-    private TextView status, handle, bMode, bPlay, bStop, bMenu, bMin, bClose, arrow;
+    private TextView status, handle, bMode, bSnap, bPlay, bStop, bMenu, bMin, bClose, arrow;
     private WindowManager.LayoutParams lp;
     private volatile int[] rect;
     private boolean added, collapsed, visible = true, closed, fitAfterLayout;
@@ -113,6 +113,9 @@ final class Panel {
                 status.setText(Bot.modeName(MODES[i]) + ": нажмите ▶");
             }
         });
+        bSnap = button("📷", 0xFF3A3947, new View.OnClickListener() {
+            @Override public void onClick(View v) { snapField(); }
+        });
         bPlay = button("▶", 0xFF2E7D32, new View.OnClickListener() {
             @Override public void onClick(View v) { onPlay(); }
         });
@@ -135,6 +138,7 @@ final class Panel {
         bClose.setMinWidth(dp(34));
         row.addView(handle);
         row.addView(bMode);
+        row.addView(bSnap);
         row.addView(bPlay);
         row.addView(bStop);
         row.addView(bMenu);
@@ -353,6 +357,38 @@ final class Panel {
         return 0;
     }
 
+    /** 📷: снять предметы с поля (как «Снять поле» в приложении) и открыть список найденного. Сама панель на время снимка прячется. */
+    private void snapField() {
+        final Engine e = Engine.get();
+        if (e == null) return;
+        if (bot.isRunning()) { bot.dev.toast("Сначала остановите ■, потом снимайте поле"); return; }
+        if (cfg.zone("mRegion") == null) { bot.dev.toast("Сначала обведите поле: приложение → Мердж → шаг 1"); return; }
+        root.setVisibility(View.INVISIBLE);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    Thread.sleep(450);   // панель успела исчезнуть с экрана
+                    ru.duckauto.core.Frame f = e.dev.frame();
+                    if (f == null) {
+                        bot.dev.toast("Снимок экрана недоступен. Включите «Разрешить захват экрана» на главном экране");
+                        return;
+                    }
+                    java.util.List<MergeActivity.Cand> out = MergeActivity.candsFrom(e, f);
+                    e.cands = out;
+                    bot.dev.toast(out.isEmpty() ? "Новых предметов не найдено — всё на поле уже известно" : "Найдено видов: " + out.size());
+                    if (!out.isEmpty()) e.openMerge();
+                } catch (Exception ex) {
+                    Logger.log("merge", "снимок с панели: " + ex);
+                    bot.dev.toast("Не получилось: " + ex);
+                } finally {
+                    main.post(new Runnable() {
+                        @Override public void run() { if (root != null) root.setVisibility(visible && !closed ? View.VISIBLE : View.GONE); }
+                    });
+                }
+            }
+        }, "duckauto-panel-snap").start();
+    }
+
     private void onPlay() {
         if (!bot.isRunning()) {
             Engine e = Engine.get();
@@ -381,6 +417,8 @@ final class Panel {
         boolean run = bot.isRunning(), pause = bot.isPaused();
         bMode.setText(MODE_ICONS[modeIndex()]);
         bMode.setAlpha(run ? 0.4f : 1f);
+        bSnap.setVisibility(cfg.b("panelSnap") && Bot.MERGE.equals(cfg.s("mode")) ? View.VISIBLE : View.GONE);
+        bSnap.setAlpha(run ? 0.4f : 1f);
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");
         bPlay.setBackground(round(!run || pause ? 0xFF2E7D32 : 0xFFF9A825, dp(10)));
         bStop.setVisibility(run ? View.VISIBLE : View.GONE);

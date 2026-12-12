@@ -89,6 +89,18 @@ final class Engine {
         panel.setVisible(show);
     }
 
+    /** Открывает экран «Мердж» (например, после «Снять поле» с панели — там список найденных предметов). */
+    void openMerge() {
+        try {
+            Intent i = new Intent(svc, MergeActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            svc.startActivity(i);
+        } catch (RuntimeException e) {
+            Logger.log("panel", "не удалось открыть экран мерджа: " + e);
+            dev.toast("Откройте в приложении «Мердж» — найденные предметы там");
+        }
+    }
+
     void openApp() {
         try {
             Intent i = new Intent(svc, MainActivity.class);

@@ -291,6 +291,7 @@ public final class Cfg {
         d.put("panelSide", "l");          // у какого края стрелка: l | r
         d.put("panelAlways", false);      // панель видна не только в игре
         d.put("panelScale", 1.0);
+        d.put("panelSnap", true);         // кнопка 📷 «Снять поле» на панели в режиме мерджа
         d.put("panelAlpha", 1.0);
         d.put("vibrate", true);           // вибрация при остановке и автопаузе
         d.put("winClose", true);          // закрывать окна наград
