@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.BaseAdapter;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -218,6 +219,112 @@ public final class MergeActivity extends Activity {
         v.setOnClickListener(l);
         v.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 3, 0, 0, 0));
         return v;
+    }
+
+    // ---------- списки с миниатюрами ----------
+    /** Строка списка: текст и миниатюры предметов (одна — слева от текста, несколько — полосой над текстом). */
+    private static final class Entry {
+        final String text;
+        final List<Bitmap> thumbs = new ArrayList<>();
+        Entry(String text) { this.text = text; }
+        Entry add(Bitmap b) { if (b != null) thumbs.add(b); return this; }
+    }
+
+    private interface Pick { void pick(int which); }
+
+    private Entry entry(Merge.MItem it) { return new Entry(it.name).add(loadThumb(it)); }
+
+    private Entry chainEntry(List<Merge.MItem> ch) {
+        Entry e = new Entry(chainText(ch));
+        for (Merge.MItem it : ch) e.add(loadThumb(it));
+        return e;
+    }
+
+    private ImageView miniThumb(Bitmap b, int dp) {
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setBackgroundColor(0xFF2A2A33);
+        iv.setImageBitmap(b);
+        iv.setLayoutParams(Ui.lp(this, Ui.dp(this, dp), Ui.dp(this, dp), 0, 0, 4, 0));
+        return iv;
+    }
+
+    private View entryView(Entry e, View convert) {
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6));
+        TextView tv = (TextView) getLayoutInflater().inflate(android.R.layout.simple_list_item_1, null);
+        tv.setText(e.text);
+        tv.setPadding(0, 0, 0, 0);
+        tv.setMinHeight(0);
+        tv.setMinimumHeight(Ui.dp(this, 36));
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        if (e.thumbs.size() == 1) {
+            box.setOrientation(LinearLayout.HORIZONTAL);
+            box.setGravity(Gravity.CENTER_VERTICAL);
+            box.addView(miniThumb(e.thumbs.get(0), 44));
+            box.addView(tv);
+        } else if (e.thumbs.size() > 1) {
+            box.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout strip = new LinearLayout(this);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            for (Bitmap b : e.thumbs) strip.addView(miniThumb(b, 34));
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(strip);
+            box.addView(hs);
+            box.addView(tv);
+        } else {
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.addView(tv);
+        }
+        return box;
+    }
+
+    /** Заголовок диалога с миниатюрами предметов. */
+    private View titleRow(String text, List<Bitmap> thumbs) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20), Ui.dp(this, 6));
+        if (thumbs != null && !thumbs.isEmpty()) {
+            LinearLayout strip = new LinearLayout(this);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            for (Bitmap b : thumbs) strip.addView(miniThumb(b, thumbs.size() == 1 ? 56 : 38));
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(strip);
+            box.addView(hs);
+        }
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(18);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, Ui.dp(this, 6), 0, 0);
+        box.addView(t);
+        return box;
+    }
+
+    private List<Bitmap> thumbsOf(Merge.MItem it) {
+        List<Bitmap> l = new ArrayList<>();
+        Bitmap b = loadThumb(it);
+        if (b != null) l.add(b);
+        return l;
+    }
+
+    /** Список выбора с миниатюрами. title — обычный заголовок или customTitle (если не null). neg — подпись кнопки «назад». */
+    private void pickDialog(String title, View customTitle, final List<Entry> es, final Pick pick, String neg, DialogInterface.OnClickListener negAction) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this);
+        if (customTitle != null) b.setCustomTitle(customTitle); else b.setTitle(title);
+        final List<Entry> list = es;
+        b.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return list.size(); }
+            @Override public Object getItem(int i) { return list.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View convert, ViewGroup parent) { return entryView(list.get(i), convert); }
+        }, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) { pick.pick(which); }
+        });
+        if (neg != null) b.setNegativeButton(neg, negAction);
+        b.show();
     }
 
     private ImageView thumbView(Bitmap bmp) {
@@ -528,15 +635,11 @@ public final class MergeActivity extends Activity {
         final List<Merge.MItem> list = new ArrayList<>();
         for (Merge.MItem it : items) if (!it.empty()) list.add(it);
         if (list.isEmpty()) { Toast.makeText(this, "Пока нет добавленных предметов", Toast.LENGTH_SHORT).show(); return; }
-        String[] names = new String[list.size()];
-        for (int i = 0; i < names.length; i++) names[i] = list.get(i).name;
-        new AlertDialog.Builder(this)
-            .setTitle(after ? "Следующий после какого предмета?" : "Предыдущий перед каким предметом?")
-            .setItems(names, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) { askName(k, Merge.MERGE, new Link(after, list.get(which).id)); }
-            })
-            .setNegativeButton("Отмена", null)
-            .show();
+        List<Entry> es = new ArrayList<>();
+        for (Merge.MItem it : list) es.add(entry(it));
+        pickDialog(after ? "Следующий после какого предмета?" : "Предыдущий перед каким предметом?", null, es, new Pick() {
+            @Override public void pick(int which) { askName(k, Merge.MERGE, new Link(after, list.get(which).id)); }
+        }, "Отмена", null);
     }
 
     private void fillCats(Spinner sp, String select) {
@@ -645,15 +748,13 @@ public final class MergeActivity extends Activity {
         final List<Merge.MItem> list = new ArrayList<>();
         for (Merge.MItem it : items) if (!it.empty()) list.add(it);
         if (list.isEmpty()) { Toast.makeText(this, "Пока нет добавленных предметов", Toast.LENGTH_SHORT).show(); return; }
-        String[] names = new String[list.size()];
-        for (int i = 0; i < names.length; i++) names[i] = list.get(i).name;
-        new AlertDialog.Builder(this)
-            .setTitle("Чей это вид?")
-            .setItems(names, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) { addVariant(k, list.get(which).id); }
-            })
-            .setNegativeButton("Отмена", null)
-            .show();
+        List<Entry> es = new ArrayList<>();
+        for (Merge.MItem it : list) es.add(entry(it));
+        List<Bitmap> found = new ArrayList<>();
+        if (k.thumb != null) found.add(k.thumb);
+        pickDialog(null, titleRow("Чей это вид?", found), es, new Pick() {
+            @Override public void pick(int which) { addVariant(k, list.get(which).id); }
+        }, "Отмена", null);
     }
 
     private void addVariant(Cand k, String id) {
@@ -707,7 +808,7 @@ public final class MergeActivity extends Activity {
             "Виды предмета (" + it.sigs.size() + ")…", "Что получается после соединения…",
             "Остановить мердж, когда на поле ≥ N таких", "Удалить"};
         new AlertDialog.Builder(this)
-            .setTitle(it.name)
+            .setCustomTitle(titleRow(it.name, thumbsOf(it)))
             .setItems(a, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int which) {
                     if (which == 0) rename(id, it.name);
@@ -776,19 +877,17 @@ public final class MergeActivity extends Activity {
     private void pickNext(final String id) {
         final List<Merge.MItem> list = new ArrayList<>();
         for (Merge.MItem it : Merge.load(cfg)) if (!it.empty() && !it.id.equals(id)) list.add(it);
-        String[] names = new String[list.size() + 1];
-        names[0] = "Не задано (бот выучит сам)";
-        for (int i = 0; i < list.size(); i++) names[i + 1] = list.get(i).name;
-        new AlertDialog.Builder(this)
-            .setTitle("Что получается после соединения")
-            .setItems(names, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, final int which) {
-                    boolean ok = Merge.setNext(cfg, id, which == 0 ? null : list.get(which - 1).id);
-                    if (!ok) Toast.makeText(MergeActivity.this, "Так нельзя: цепочка замкнулась бы в кольцо", Toast.LENGTH_LONG).show();
-                    render();
-                }
-            })
-            .show();
+        List<Entry> es = new ArrayList<>();
+        es.add(new Entry("Не задано (бот выучит сам)"));
+        for (Merge.MItem it : list) es.add(entry(it));
+        Merge.MItem cur = find(id);
+        pickDialog(null, titleRow("Что получается после соединения", cur != null ? thumbsOf(cur) : null), es, new Pick() {
+            @Override public void pick(int which) {
+                boolean ok = Merge.setNext(cfg, id, which == 0 ? null : list.get(which - 1).id);
+                if (!ok) Toast.makeText(MergeActivity.this, "Так нельзя: цепочка замкнулась бы в кольцо", Toast.LENGTH_LONG).show();
+                render();
+            }
+        }, null, null);
     }
 
     private void confirmDelete(final Merge.MItem it) {
@@ -852,26 +951,26 @@ public final class MergeActivity extends Activity {
     private void categoriesDialog() {
         final List<Merge.Cat> cats = Merge.loadCats(cfg);
         List<Merge.MItem> items = Merge.load(cfg);
-        String[] names = new String[cats.size() + 1];
+        List<Entry> names = new ArrayList<>();
         for (int i = 0; i < cats.size(); i++) {
             int n = 0;
-            for (Merge.MItem it : items) if (cats.get(i).id.equals(it.cat)) n++;
-            names[i] = (i + 1) + ". " + cats.get(i).name + " — " + (cats.get(i).merge ? "соединять" : "не соединять") + " (предметов: " + n + ")";
+            Entry en = null;
+            List<Merge.MItem> inCat = new ArrayList<>();
+            for (Merge.MItem it : items) if (cats.get(i).id.equals(it.cat)) { n++; inCat.add(it); }
+            en = new Entry((i + 1) + ". " + cats.get(i).name + " — " + (cats.get(i).merge ? "соединять" : "не соединять") + " (предметов: " + n + ")");
+            for (int j = 0; j < inCat.size() && j < 8; j++) en.add(loadThumb(inCat.get(j)));
+            names.add(en);
         }
-        names[cats.size()] = "＋ Новая категория";
-        new AlertDialog.Builder(this)
-            .setTitle("Категории и приоритет")
-            .setItems(names, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    if (which == cats.size()) {
-                        Ui.inputText(MergeActivity.this, "Новая категория", "Порядок категорий — приоритет: верхние соединяются первыми.", "", false, new Ui.TextResult() {
-                            @Override public void done(String name) { Merge.addCat(cfg, name); render(); categoriesDialog(); }
-                        });
-                    } else categoryMenu(cats.get(which).id, true);
-                }
-            })
-            .setNegativeButton("Закрыть", null)
-            .show();
+        names.add(new Entry("＋ Новая категория"));
+        pickDialog("Категории и приоритет", null, names, new Pick() {
+            @Override public void pick(int which) {
+                if (which == cats.size()) {
+                    Ui.inputText(MergeActivity.this, "Новая категория", "Порядок категорий — приоритет: верхние соединяются первыми.", "", false, new Ui.TextResult() {
+                        @Override public void done(String name) { Merge.addCat(cfg, name); render(); categoriesDialog(); }
+                    });
+                } else categoryMenu(cats.get(which).id, true);
+            }
+        }, "Закрыть", null);
     }
 
     private void categoryMenu(final String id, final boolean reopen) {
@@ -925,30 +1024,31 @@ public final class MergeActivity extends Activity {
         if (real.isEmpty()) { Ui.info(this, "Нет предметов", "Сначала добавьте предметы."); return; }
         final List<List<Merge.MItem>> chains = new ArrayList<>(), singles = new ArrayList<>();
         for (List<Merge.MItem> ch : Merge.chains(real)) (ch.size() > 1 ? chains : singles).add(ch);
-        final List<String> labels = new ArrayList<>();
-        for (List<Merge.MItem> ch : chains) labels.add(chainText(ch));
-        labels.add("＋ Собрать цепочку по шагам…");
+        final List<Entry> labels = new ArrayList<>();
+        for (List<Merge.MItem> ch : chains) labels.add(chainEntry(ch));
+        labels.add(new Entry("＋ Собрать цепочку по шагам…"));
         if (!singles.isEmpty()) {
             StringBuilder b = new StringBuilder();
+            Entry se = null;
             for (List<Merge.MItem> s : singles) { if (b.length() > 0) b.append(", "); b.append(s.get(0).name); }
-            labels.add("Без связей (" + singles.size() + "): " + b);
+            se = new Entry("Без связей (" + singles.size() + "): " + b);
+            for (List<Merge.MItem> s : singles) se.add(loadThumb(s.get(0)));
+            labels.add(se);
         }
-        new AlertDialog.Builder(this)
-            .setTitle("Цепочки: что получается при соединении")
-            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    if (which < chains.size()) chainMenu(chains.get(which));
-                    else if (which == chains.size()) chainStart();
-                    else chainSingles(singles);
-                }
-            })
-            .setNegativeButton("Закрыть", null)
-            .show();
+        pickDialog("Цепочки: что получается при соединении", null, labels, new Pick() {
+            @Override public void pick(int which) {
+                if (which < chains.size()) chainMenu(chains.get(which));
+                else if (which == chains.size()) chainStart();
+                else chainSingles(singles);
+            }
+        }, "Закрыть", null);
     }
 
     private void chainMenu(final List<Merge.MItem> ch) {
+        List<Bitmap> strip = new ArrayList<>();
+        for (Merge.MItem it : ch) { Bitmap tb = loadThumb(it); if (tb != null) strip.add(tb); }
         new AlertDialog.Builder(this)
-            .setTitle(chainText(ch))
+            .setCustomTitle(titleRow(chainText(ch), strip))
             .setItems(new String[]{"Достроить: что после «" + ch.get(ch.size() - 1).name + "»…", "Править по шагам с начала", "Разорвать все связи этой цепочки"},
                 new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int which) {
@@ -968,33 +1068,25 @@ public final class MergeActivity extends Activity {
     }
 
     private void chainSingles(final List<List<Merge.MItem>> singles) {
-        String[] names = new String[singles.size()];
-        for (int i = 0; i < names.length; i++) names[i] = singles.get(i).get(0).name;
-        new AlertDialog.Builder(this)
-            .setTitle("С какого предмета начать цепочку?")
-            .setItems(names, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) { chainStep(singles.get(which).get(0).id); }
-            })
-            .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { chainsDialog(); }
-            })
-            .show();
+        List<Entry> es = new ArrayList<>();
+        for (List<Merge.MItem> s : singles) es.add(entry(s.get(0)));
+        pickDialog("С какого предмета начать цепочку?", null, es, new Pick() {
+            @Override public void pick(int which) { chainStep(singles.get(which).get(0).id); }
+        }, "Назад", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { chainsDialog(); }
+        });
     }
 
     private void chainStart() {
         final List<Merge.MItem> list = new ArrayList<>();
         for (Merge.MItem it : Merge.load(cfg)) if (!it.empty()) list.add(it);
-        String[] names = new String[list.size()];
-        for (int i = 0; i < names.length; i++) names[i] = list.get(i).name;
-        new AlertDialog.Builder(this)
-            .setTitle("Первый предмет цепочки (самый младший)")
-            .setItems(names, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) { chainStep(list.get(which).id); }
-            })
-            .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { chainsDialog(); }
-            })
-            .show();
+        List<Entry> es = new ArrayList<>();
+        for (Merge.MItem it : list) es.add(entry(it));
+        pickDialog("Первый предмет цепочки (самый младший)", null, es, new Pick() {
+            @Override public void pick(int which) { chainStep(list.get(which).id); }
+        }, "Назад", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { chainsDialog(); }
+        });
     }
 
     /** Один шаг мастера: что получается после prev. Выбранный предмет становится новым prev. */
@@ -1011,27 +1103,26 @@ public final class MergeActivity extends Activity {
         for (Merge.MItem it : all) if (it.next != null) pointed.add(it.next);
         final List<Merge.MItem> list = new ArrayList<>();
         for (Merge.MItem it : all) if (!used.contains(it.id) && !pointed.contains(it.id)) list.add(it);
-        final List<String> names = new ArrayList<>();
-        names.add("✔ Готово — на этом цепочка закончена");
-        names.add("✂ Убрать связь после «" + from.name + "»");
-        for (Merge.MItem it : list) names.add(it.name);
-        new AlertDialog.Builder(this)
-            .setTitle("После «" + from.name + "» получается:" + (from.next != null && find(from.next) != null ? " (сейчас: " + find(from.next).name + ")" : ""))
-            .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int which) {
-                    if (which == 0) { render(); chainsDialog(); }
-                    else if (which == 1) { Merge.setNext(cfg, prev, null); render(); chainsDialog(); }
-                    else {
-                        Merge.MItem to = list.get(which - 2);
-                        if (Merge.setNext(cfg, prev, to.id)) { render(); chainStep(to.id); }
-                        else Toast.makeText(MergeActivity.this, "Так нельзя: цепочка замкнулась бы в кольцо", Toast.LENGTH_LONG).show();
-                    }
+        final List<Entry> names = new ArrayList<>();
+        names.add(new Entry("✔ Готово — на этом цепочка закончена"));
+        names.add(new Entry("✂ Убрать связь после «" + from.name + "»"));
+        for (Merge.MItem it : list) names.add(entry(it));
+        Merge.MItem curNext = from.next != null ? find(from.next) : null;
+        List<Bitmap> head = thumbsOf(from);
+        if (curNext != null) head.addAll(thumbsOf(curNext));
+        pickDialog(null, titleRow("После «" + from.name + "» получается:" + (curNext != null ? " (сейчас: " + curNext.name + ")" : ""), head), names, new Pick() {
+            @Override public void pick(int which) {
+                if (which == 0) { render(); chainsDialog(); }
+                else if (which == 1) { Merge.setNext(cfg, prev, null); render(); chainsDialog(); }
+                else {
+                    Merge.MItem to = list.get(which - 2);
+                    if (Merge.setNext(cfg, prev, to.id)) { render(); chainStep(to.id); }
+                    else Toast.makeText(MergeActivity.this, "Так нельзя: цепочка замкнулась бы в кольцо", Toast.LENGTH_LONG).show();
                 }
-            })
-            .setNegativeButton("Назад", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { chainsDialog(); }
-            })
-            .show();
+            }
+        }, "Назад", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { chainsDialog(); }
+        });
     }
 
     // ---------- запуск ----------
