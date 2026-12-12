@@ -220,16 +220,103 @@ public class CoreTests {
         check(b.lastEnd().contains("кончились"), "конец списка по неизменившейся карточке: " + b.lastEnd());
         eq(3, b.stats.ducks, "уток просмотрено");
 
-        // без захвата экрана конец списка не виден — работает предел maxDucks
+        // без снимка экрана смену утки не проверить — не кормим вслепую: первая утка накормлена, свайпов нет
         sim = new SimDevice();
         for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
         sim.captureOk = false;
+        b = bot(sim, cfg());
+        b.runSync(Bot.FEED);
+        check(b.lastEnd().contains("вслепую"), "без снимка экрана — остановка: " + b.lastEnd());
+        eq(0, sim.swipes, "вслепую не листали");
+        eq(100, sim.feedClicks, "накормлена только первая утка");
+        eq(0, sim.ducks.get(1).clicks, "вторая не тронута");
+    }
+
+    /** Свайп не листает: после него не должно быть ни одного лишнего клика. */
+    static void deadSwipe() {
+        SimDevice sim = new SimDevice();
+        for (int i = 0; i < 4; i++) sim.add(new Duck("COMMON", 1).price(5));
+        sim.swipeDead = true;
+        Bot b = bot(sim, cfg());
+        b.runSync(Bot.FEED);
+        eq(100, sim.feedClicks, "кормили одну утку и больше никого");
+        eq(1, b.stats.ducks, "просмотрена одна утка");
+        check(b.lastEnd().contains("не сменилась") || b.lastEnd().contains("кончились"), "остановка: " + b.lastEnd());
+        check(sim.swipes >= 2, "свайп повторён перед остановкой: " + sim.swipes);
+    }
+
+    static void nextModes() {
+        // нажатие справа листает
+        SimDevice sim = new SimDevice();
+        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
+        sim.nextTap = new double[]{0.95, 0.45};
         Cfg c = cfg();
-        c.set("maxDucks", 5.0);
+        c.set("nextMode", "tapRight");
+        c.setPt("tapPt", 0.95, 0.45);
+        Bot b = bot(sim, c);
+        b.runSync(Bot.FEED);
+        for (int i = 0; i < 3; i++) eq(100, sim.ducks.get(i).clicks, "тап справа: утка #" + i);
+        eq(0, sim.swipes, "свайпов нет");
+
+        // шарик внизу
+        sim = new SimDevice();
+        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
+        sim.nextTap = new double[]{0.55, 0.80};
+        c = cfg();
+        c.set("nextMode", "tapDot");
+        c.setPt("dotPt", 0.55, 0.80);
         b = bot(sim, c);
         b.runSync(Bot.FEED);
-        check(b.lastEnd().contains("лимит"), "без захвата экрана остановка по лимиту: " + b.lastEnd());
-        eq(5, b.stats.ducks, "уток просмотрено");
+        for (int i = 0; i < 3; i++) eq(100, sim.ducks.get(i).clicks, "шарик: утка #" + i);
+
+        // нажали мимо — утка не сменилась, не кормим
+        sim = new SimDevice();
+        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
+        sim.nextTap = new double[]{0.95, 0.45};
+        c = cfg();
+        c.set("nextMode", "tapRight");
+        c.setPt("tapPt", 0.20, 0.20);
+        b = bot(sim, c);
+        b.runSync(Bot.FEED);
+        eq(100, sim.feedClicks, "тап мимо: накормлена только первая");
+
+        // точка не задана — тоже не листаем и не кормим дальше
+        sim = new SimDevice();
+        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
+        c = cfg();
+        c.set("nextMode", "tapDot");
+        b = bot(sim, c);
+        b.runSync(Bot.FEED);
+        check(b.lastEnd().contains("не задана точка"), "точка не задана: " + b.lastEnd());
+        eq(100, sim.feedClicks, "накормлена только первая (точка не задана)");
+    }
+
+    static void swipeZoneUse() {
+        SimDevice sim = new SimDevice();
+        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
+        Cfg c = cfg();
+        c.setZone("swipeZone", 0.10, 0.60, 0.90, 0.70);
+        Bot b = bot(sim, c);
+        b.runSync(Bot.FEED);
+        for (int i = 0; i < 3; i++) eq(100, sim.ducks.get(i).clicks, "утка #" + i);
+        eq((int) Math.round(0.65 * sim.h), sim.lastSwipe[1], "свайп по середине зоны, y");
+        eq((int) Math.round(0.90 * sim.w), sim.lastSwipe[0], "начало у правого края зоны");
+        eq((int) Math.round(0.10 * sim.w), sim.lastSwipe[2], "конец у левого края зоны");
+
+        // слева направо
+        sim = new SimDevice();
+        for (int i = 0; i < 3; i++) sim.add(new Duck("COMMON", 1).price(5));
+        c = cfg();
+        c.set("swipeDir", "lr");
+        b = bot(sim, c);
+        b.runSync(Bot.FEED);
+        check(sim.lastSwipe[0] < sim.lastSwipe[2], "направление lr");
+
+        // старые настройки: swipeY → зона той же высоты
+        c = cfg();
+        c.importJson("{\"swipeY\":0.7}");
+        Types.Zone z = c.zone("swipeZone");
+        check(z != null && Math.abs((z.y1 + z.y2) / 2 - 0.7) < 0.01, "swipeY перенесён в зону");
     }
 
     static void readZone() {
@@ -431,6 +518,9 @@ public class CoreTests {
         run("Одна проверка цены после первых кликов", CoreTests::recheck);
         run("Окна наград и «Duck ready»", CoreTests::windows);
         run("Конец списка уток", CoreTests::swipeEnd);
+        run("Свайп не листает — не кормим", CoreTests::deadSwipe);
+        run("Тап справа / по шарику", CoreTests::nextModes);
+        run("Зона свайпа", CoreTests::swipeZoneUse);
         run("Зона чтения текста", CoreTests::readZone);
         run("Пакетные клики отклонены системой", CoreTests::batchRejected);
         run("Реклама", CoreTests::ads);

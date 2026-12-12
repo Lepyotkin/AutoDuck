@@ -59,6 +59,9 @@ public class SimDevice implements Device {
     public boolean stubbornWin;        // окно не закрывается
     public int eatSwipeAt = -1;        // свайп на этой утке съедает окно награды (один раз)
     private boolean eaten;
+    public boolean swipeDead;          // свайпы не листают (игра их не принимает)
+    public double[] nextTap;           // {x, y} в долях экрана: нажатие здесь листает к следующей утке (тап справа / шарик)
+    public int[] lastSwipe;            // {x1, y1, x2, y2} последнего свайпа
 
     // реклама
     public boolean adsPage;
@@ -257,6 +260,7 @@ public class SimDevice implements Device {
             if (hit && !stubbornWin) { events.add("win-closed:" + win); win = null; }
             return;
         }
+        if (nextTap != null && near(x, y, nextTap[0], nextTap[1])) { step(1); return; }
         if (y > 0.9 * h) {
             if (near(x, y, 0.62, 0.95)) { scene = Scene.TASKS; adsPage = false; events.add("scene:TASKS"); if (firstAdsT < 0) firstAdsT = t; }
             return;
@@ -292,12 +296,17 @@ public class SimDevice implements Device {
 
     @Override public synchronized void swipe(int x1, int y1, int x2, int y2, int durMs) {
         swipes++;
+        lastSwipe = new int[]{x1, y1, x2, y2};
         t += durMs;
         tick();
+        if (swipeDead) return;
         if (scene != Scene.DUCKS || popup || win != null) return;   // окно перекрывает свайп
         if (Math.abs(x2 - x1) < 0.4 * w) return;
         if (cur == eatSwipeAt && !eaten) { eaten = true; win = "daily"; events.add("swipe-eaten"); return; }
-        int dir = x2 < x1 ? 1 : -1;
+        step(x2 < x1 ? 1 : -1);
+    }
+
+    private void step(int dir) {
         int n = cur + dir;
         if (n < 0 || n >= ducks.size()) return;   // край списка
         cur = n;

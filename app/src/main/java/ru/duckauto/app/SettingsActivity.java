@@ -77,14 +77,17 @@ public final class SettingsActivity extends Activity {
         go("Проверить чтение карточки", "Откройте утку в игре — через 8 секунд бот покажет, что он видит", new Runnable() { @Override public void run() { testReader(); } });
 
         head("Листание");
+        opt("nextMode", "Как менять утку", "Если утка после этого не сменилась — бот её не кормит", new String[]{"swipe", "tapRight", "tapDot"}, new String[]{"свайп по зоне", "нажатие справа на экране", "нажатие по шарику внизу"});
+        go("Зона свайпа", "Сейчас: " + zoneText("swipeZone") + ", " + ("rl".equals(cfg.s("swipeDir")) ? "справа налево" : "слева направо") + ". Палец идёт по середине зоны от края до края", new Runnable() { @Override public void run() { swipeMenu(); } });
         opt("swipeDir", "Направление свайпа", "К следующей утке", new String[]{"rl", "lr"}, new String[]{"справа налево", "слева направо"});
-        num("swipeY", "Высота свайпа", "Доля высоты экрана", 0.1, 0.9, "%", false, 100, null);
         num("swipeDur", "Длительность свайпа", null, 50, 2000, "мс", true, 1, null);
-        num("afterSwipe", "Максимум ожидания после свайпа", "Дольше этого карточку не ждём", 300, 5000, "мс", true, 1, null);
-        num("settleMin", "Минимальная пауза после свайпа", null, 0, 2000, "мс", true, 1, null);
-        tog("cardCheck", "Проверять, что карточка сменилась", "Нужен снимок экрана (захват или Android 11+)");
-        num("cardTol", "Насколько должна измениться карточка", null, 1, 100, "", true, 1, null);
-        num("cardRetry", "Повторов свайпа, если карточка не сменилась", null, 0, 5, "раз", true, 1, null);
+        go("Нажатие справа", "Сейчас: " + pointText("tapPt") + ". Для режима «нажатие справа»", new Runnable() { @Override public void run() { pickPoint("tapPt", "Коснитесь места справа на экране, нажатие на которое переключает на следующую утку."); } });
+        go("Шарик внизу", "Сейчас: " + pointText("dotPt") + ". Для режима «нажатие по шарику»: шарик следующей утки", new Runnable() { @Override public void run() { pickPoint("dotPt", "Коснитесь шарика внизу, который переключает на следующую утку (справа от текущего)."); } });
+        go("Показать, как бот листает", "На 6 секунд нарисует на экране зону со стрелкой и точки нажатий", new Runnable() { @Override public void run() { showSwipe(); } });
+        num("afterSwipe", "Максимум ожидания после смены утки", "Дольше этого карточку не ждём", 300, 5000, "мс", true, 1, null);
+        num("settleMin", "Минимальная пауза после смены утки", null, 0, 2000, "мс", true, 1, null);
+        num("cardTol", "Насколько должна измениться карточка", "Иначе считаем, что утка не сменилась, и не кормим", 1, 100, "", true, 1, null);
+        num("cardRetry", "Повторов, если утка не сменилась", "После них бот останавливается, ничего не кормя", 0, 5, "раз", true, 1, null);
 
         head("Места на экране");
         go("Зона кликов", "Сейчас: " + zoneText("zone") + ". Сюда бот нажимает, кормя утку", new Runnable() { @Override public void run() { zoneMenu("zone", "Зона кликов", "Область, куда нажимать при кормлении (по карточке утки).", false); } });
@@ -266,6 +269,54 @@ public final class SettingsActivity extends Activity {
                 comeBack(v != null);
             }
         });
+    }
+
+    // ---------- зона свайпа ----------
+    private double[] swipeZoneArr() {
+        Zone z = cfg.zone("swipeZone");
+        return z != null ? new double[]{z.x1, z.y1, z.x2, z.y2} : new double[]{0.20, 0.37, 0.80, 0.53};
+    }
+
+    private void swipeMenu() {
+        final String[] names = {"Подправить на экране (со стрелкой, по пикселям)", "Обвести заново", "Показать на экране", "Вернуть по умолчанию"};
+        new AlertDialog.Builder(this)
+            .setTitle("Зона свайпа")
+            .setItems(names, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int which) {
+                    if (which == 0) pickSwipe(true);
+                    else if (which == 1) pickSwipe(false);
+                    else if (which == 2) showSwipe();
+                    else { cfg.set("swipeZone", Cfg.defaults().get("swipeZone")); render(); }
+                }
+            })
+            .setNegativeButton("Отмена", null)
+            .show();
+    }
+
+    private void pickSwipe(boolean adjust) {
+        Engine e = Engine.get();
+        if (e == null) { Ui.info(this, "Служба выключена", "Включите службу «Duck Auto» на главном экране."); return; }
+        moveTaskToBack(true);
+        e.picker.swipeZone("Зона свайпа: палец касается экрана на одном краю зоны (кружок) и идёт по её середине к другому (остриё стрелки). Откройте экран с уткой.",
+            adjust ? swipeZoneArr() : null, "rl".equals(cfg.s("swipeDir")), new Picker.Result() {
+                @Override public void done(double[] v) {
+                    if (v != null) cfg.setZone("swipeZone", v[0], v[1], v[2], v[3]);
+                    comeBack(v != null);
+                }
+            });
+    }
+
+    private void showSwipe() {
+        Engine e = Engine.get();
+        if (e == null) { Ui.info(this, "Служба выключена", "Включите службу «Duck Auto» на главном экране."); return; }
+        String mode = cfg.s("nextMode");
+        boolean tap = "tapRight".equals(mode) || "tapDot".equals(mode);
+        ru.duckauto.core.Types.Pt p = cfg.pt("tapDot".equals(mode) ? "dotPt" : "tapPt");
+        if (tap && p == null) { Ui.info(this, "Точка не задана", "Сначала укажите точку нажатия ниже: «Нажатие справа» или «Шарик внизу»."); return; }
+        moveTaskToBack(true);
+        if (tap) e.picker.showSwipe(null, true, new double[][]{{p.x, p.y}}, new String[]{"нажатие"}, 6000);
+        else e.picker.showSwipe(swipeZoneArr(), "rl".equals(cfg.s("swipeDir")), null, null, 6000);
+        Toast.makeText(this, "Откройте игру — разметка видна 6 секунд", Toast.LENGTH_LONG).show();
     }
 
     private void comeBack(boolean saved) {

@@ -218,6 +218,18 @@ public final class Cfg {
     private int merge(Map<String, Object> src, boolean strict) {
         Map<String, Object> def = defaults();
         int n = 0;
+        // старые настройки: высота свайпа одним числом → зона свайпа той же высоты
+        if (src.get("swipeY") instanceof Number && !(src.get("swipeZone") instanceof Map)) {
+            double y = ((Number) src.get("swipeY")).doubleValue();
+            if (y > 0.05 && y < 0.95) {
+                Map<String, Object> z = new LinkedHashMap<>();
+                z.put("x1", 0.20); z.put("x2", 0.80);
+                z.put("y1", Double.valueOf(Math.max(0, Math.round((y - 0.08) * 1000) / 1000.0)));
+                z.put("y2", Double.valueOf(Math.min(1, Math.round((y + 0.08) * 1000) / 1000.0)));
+                m.put("swipeZone", z);
+                n++;
+            }
+        }
         for (Map.Entry<String, Object> e : src.entrySet()) {
             Object dv = def.get(e.getKey());
             if (!def.containsKey(e.getKey())) continue;
@@ -323,7 +335,6 @@ public final class Cfg {
         d.put("pause", 20.0);             // пауза между кликами, мс
         d.put("pressMs", 1.0);            // длительность одного нажатия, мс
         d.put("jitter", 0.0);             // случайная добавка к паузе 0…N мс
-        d.put("cardCheck", true);         // проверять, что после свайпа карточка сменилась (нужен захват экрана)
         d.put("cardTol", 12.0);           // насколько карточка должна измениться
         d.put("cardRetry", 1.0);          // сколько раз повторить свайп, если карточка не сменилась
         d.put("busyClicks", 1.0);         // кликов, если утка «занята с другой уткой»
@@ -339,7 +350,12 @@ public final class Cfg {
         d.put("zone", zone);              // зона кликов (доли экрана)
         d.put("popupClose", pt(0.923, 0.19));   // крестик окна «Duck ready»
         d.put("swipeDir", "rl");          // rl — палец справа налево, lr — наоборот
-        d.put("swipeY", 0.45);
+        d.put("nextMode", "swipe");       // как листать: swipe — свайп по зоне, tapRight — нажатие справа, tapDot — нажатие по шарику внизу
+        Map<String, Object> sz = new LinkedHashMap<>();
+        sz.put("x1", 0.20); sz.put("x2", 0.80); sz.put("y1", 0.37); sz.put("y2", 0.53);
+        d.put("swipeZone", sz);           // зона свайпа (доли экрана): палец идёт по её середине от края до края
+        d.put("tapPt", null);             // нажатие справа (режим tapRight) — задаётся в настройках
+        d.put("dotPt", null);             // шарик внизу, следующий за текущим (режим tapDot) — задаётся в настройках
         d.put("swipeDur", 300.0);
         d.put("afterSwipe", 1300.0);      // максимум ожидания после свайпа, мс
         d.put("maxDucks", 100.0);         // защита от бесконечного цикла

@@ -312,7 +312,6 @@ public final class Feed {
 
     // ---------- свайпы ----------
     int[] cardPrint() {
-        if (!cfg.b("cardCheck")) return null;
         try {
             return dev.cardPrint(CARD_X1, CARD_Y1, CARD_X2, CARD_Y2);
         } catch (Stopped e) {
@@ -329,10 +328,34 @@ public final class Feed {
         return sum / a.length;
     }
 
+    /** Зона свайпа (доли экрана): палец идёт вдоль её середины от одного края до другого. */
+    Zone swipeZone() {
+        Zone z = cfg.zone("swipeZone");
+        return z != null ? z : new Zone(0.20, 0.37, 0.80, 0.53);
+    }
+
+    /** Режим листания нажатием: tapRight / tapDot, иначе null (свайп). */
+    private String tapMode() {
+        String m = cfg.s("nextMode");
+        return "tapRight".equals(m) || "tapDot".equals(m) ? m : null;
+    }
+
+    /** Точка нажатия для режимов «тап справа» и «тап по шарику»; null — не задана. */
+    Pt nextTapPt(String mode) { return cfg.pt("tapDot".equals(mode) ? "dotPt" : "tapPt"); }
+
+    /** Один шаг к следующей утке (или назад): свайп по зоне либо нажатие справа / по шарику внизу — как выбрано в настройках. */
     void doSwipe(boolean back) {
         Size s = dev.size();
-        double a = 0.80 * s.w, b = 0.20 * s.w;
-        int y = (int) Math.round(cfg.d("swipeY") * s.h);
+        String mode = cfg.s("nextMode");
+        if (!back && tapMode() != null) {
+            Pt p = nextTapPt(mode);
+            if (p == null) return;
+            dev.tap((int) Math.round(p.x * s.w), (int) Math.round(p.y * s.h), BUTTON_PRESS_MS);
+            return;
+        }
+        Zone z = swipeZone();
+        double a = z.x2 * s.w, b = z.x1 * s.w;
+        int y = (int) Math.round((z.y1 + z.y2) / 2 * s.h);
         if ("lr".equals(cfg.s("swipeDir")) != back) { double t = a; a = b; b = t; }
         dev.swipe((int) Math.round(a), y, (int) Math.round(b), y, cfg.i("swipeDur"));
     }
@@ -349,7 +372,7 @@ public final class Feed {
         if (!bot.sleepChecked(Math.min(cfg.i("settleMin"), cfg.i("afterSwipe")))) return false;
         while (true) {
             int[] cur = cardPrint();
-            if (cur == null) return true;
+            if (cur == null) return false;   // снимок пропал посреди ожидания — смену утки подтвердить нечем
             lastCardDiff = printDiff(before, cur);
             changed = lastCardDiff > tol;
             // «Встала» = соседние снимки отличаются мало по сравнению со сменой утки (порог относительный:
@@ -369,14 +392,19 @@ public final class Feed {
      */
     boolean nextDuck(boolean test) {
         long t0 = dev.now();
+        String tm = tapMode();
+        if (tm != null && nextTapPt(tm) == null) {
+            if (!test && bot.isRunning()) finish(false, "не задана точка нажатия для смены утки — укажите её в настройках («Листание») или верните свайп");
+            return false;
+        }
         int[] before = cardPrint();
         leftPrint = before;
         justSwiped = false;
-        if (before == null) {   // проверка выключена или нет захвата экрана — ждём фиксированное время
-            doSwipe(false);
-            bot.sleepChecked(cfg.i("afterSwipe"));
+        if (before == null) {
+            // Смену утки подтвердить нечем (нет снимка экрана) — листать вслепую и кормить дальше нельзя: можно накормить ту же утку
             lastSwipeMs = (int) (dev.now() - t0);
-            return true;
+            if (!test && bot.isRunning()) finish(false, "не могу проверить, что утка сменилась (нет снимка экрана), — не кормлю вслепую. Включите захват экрана на главном экране приложения");
+            return false;
         }
         for (int k = 0; k <= cfg.i("cardRetry"); k++) {
             if (k > 0) bot.say("Карточка не сменилась, свайп ещё раз…");
@@ -498,6 +526,19 @@ public final class Feed {
             if (n <= 0) { st.skipped++; bot.say(label + " — 0 кликов, пропуск" + tm); nextDuck(); continue; }
             bot.say(label + " → " + n + " кл." + (s.price != null ? ", цена " + num(s.price) : "") + tm);
 
+            // Последняя страховка: перед кормлением убеждаемся, что на экране уже не та утка, которую только что кормили
+            if (i > 1 && leftPrint != null) {
+                int[] cur = cardPrint();
+                if (cur == null) {
+                    finish(false, "не могу проверить, что утка сменилась (нет снимка экрана), — не кормлю вслепую");
+                    break;
+                }
+                if (printDiff(leftPrint, cur) <= cfg.d("cardTol")) {
+                    bot.say(label + ": карточка не сменилась — не кормлю, листаю ещё раз");
+                    nextDuck();
+                    continue;
+                }
+            }
             String r = tapChecked(s, n, label);
             if (R_STOP.equals(r)) break;
             if (R_BREED.equals(r)) {

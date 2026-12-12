@@ -34,6 +34,8 @@ final class Picker {
     private final WindowManager wm;
     private final Handler main = new Handler(Looper.getMainLooper());
     private View banner, layer;
+    /** Стрелка на рамке зоны свайпа: 0 нет, 1 палец идёт справа налево, 2 слева направо. */
+    private volatile int arrow;
 
     Picker(DuckService svc) {
         this.svc = svc;
@@ -55,10 +57,16 @@ final class Picker {
      * Зона с подгонкой по пикселям. init — текущая зона (доли экрана) или null: тогда сначала её надо обвести.
      * grid — {строк, столбцов} для поля мерджа: на подгонке рисуется сетка, её можно менять. Результат: {x1, y1, x2, y2[, rows, cols]}.
      */
-    void zone(final String hint, final double[] init, final int[] grid, final Result res) {
+    void zone(final String hint, final double[] init, final int[] grid, final Result res) { zone(hint, init, grid, 0, res); }
+
+    /** Зона свайпа: на рамке рисуется стрелка движения пальца (rl — справа налево). */
+    void swipeZone(String hint, double[] init, boolean rl, Result res) { zone(hint, init, null, rl ? 1 : 2, res); }
+
+    private void zone(final String hint, final double[] init, final int[] grid, final int arrowDir, final Result res) {
         main.post(new Runnable() {
             @Override public void run() {
                 removeViews();
+                arrow = arrowDir;
                 showBanner(hint, init, grid, res);
             }
         });
@@ -119,6 +127,49 @@ final class Picker {
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
                 cutout(lp);
                 try { wm.addView(v, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать сетку: " + e); return; }
+                main.postDelayed(new Runnable() {
+                    @Override public void run() { try { wm.removeView(v); } catch (RuntimeException e) { /* уже убрано */ } }
+                }, ms);
+            }
+        });
+    }
+
+    /**
+     * Показывает на экране, как бот будет листать: зону свайпа со стрелкой и/или точки нажатий (крестики с подписью).
+     * Касания не перехватывает. z — {x1,y1,x2,y2} или null; pts — {{x, y}, …} в долях экрана; labels — подписи к точкам.
+     */
+    void showSwipe(final double[] z, final boolean rl, final double[][] pts, final String[] labels, final long ms) {
+        main.post(new Runnable() {
+            @Override public void run() {
+                removeViews();
+                final DisplayMetrics dm = new DisplayMetrics();
+                wm.getDefaultDisplay().getRealMetrics(dm);
+                final float d = dm.density;
+                final View v = new View(svc) {
+                    final Paint p = new Paint();
+                    @Override protected void onDraw(Canvas c) {
+                        toScreen(this, c);
+                        if (z != null) {
+                            float x1 = (float) (z[0] * dm.widthPixels), y1 = (float) (z[1] * dm.heightPixels);
+                            float x2 = (float) (z[2] * dm.widthPixels), y2 = (float) (z[3] * dm.heightPixels);
+                            drawZone(c, p, x1, y1, x2, y2, 0, 0, 0, d);
+                            drawArrow(c, p, x1, y1, x2, y2, rl ? 1 : 2, d);
+                        }
+                        if (pts != null) {
+                            for (int i = 0; i < pts.length; i++) {
+                                drawMark(c, p, (float) (pts[i][0] * dm.widthPixels), (float) (pts[i][1] * dm.heightPixels),
+                                    labels != null && i < labels.length ? labels[i] : null, d);
+                            }
+                        }
+                    }
+                };
+                int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+                final WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+                cutout(lp);
+                try { wm.addView(v, lp); } catch (RuntimeException e) { Logger.log("picker", "не удалось показать свайп: " + e); return; }
                 main.postDelayed(new Runnable() {
                     @Override public void run() { try { wm.removeView(v); } catch (RuntimeException e) { /* уже убрано */ } }
                 }, ms);
@@ -204,6 +255,46 @@ final class Picker {
         float t = 10 * d;   // засечки по углам — видно, где именно угол
         halo(c, x1 - t, y1, x1 + t, y1, p, 0xFFFFFFFF, 1.5f); halo(c, x1, y1 - t, x1, y1 + t, p, 0xFFFFFFFF, 1.5f);
         halo(c, x2 - t, y2, x2 + t, y2, p, 0xFFFFFFFF, 1.5f); halo(c, x2, y2 - t, x2, y2 + t, p, 0xFFFFFFFF, 1.5f);
+    }
+
+    /** Стрелка свайпа вдоль середины зоны: кружок — где палец касается, остриё — где отпускает. dir: 1 справа налево, 2 слева направо. */
+    static void drawArrow(Canvas c, Paint p, float x1, float y1, float x2, float y2, int dir, float d) {
+        if (dir == 0) return;
+        float yc = (y1 + y2) / 2;
+        float from = dir == 1 ? x2 : x1, to = dir == 1 ? x1 : x2;
+        halo(c, from, yc, to, yc, p, 0xFFFF9100, 4);
+        float s = dir == 1 ? 1 : -1;   // остриё смотрит влево при dir=1
+        float t = 16 * d;
+        halo(c, to, yc, to + s * t, yc - t * 0.7f, p, 0xFFFF9100, 4);
+        halo(c, to, yc, to + s * t, yc + t * 0.7f, p, 0xFFFF9100, 4);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xCC000000);
+        c.drawCircle(from, yc, 9 * d, p);
+        p.setColor(0xFFFF9100);
+        c.drawCircle(from, yc, 7 * d, p);
+    }
+
+    /** Метка точки нажатия: круг с перекрестием и подписью. */
+    static void drawMark(Canvas c, Paint p, float x, float y, String label, float d) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(0xCC000000);
+        p.setStrokeWidth(6);
+        c.drawCircle(x, y, 16 * d, p);
+        p.setColor(0xFFFF9100);
+        p.setStrokeWidth(3);
+        c.drawCircle(x, y, 16 * d, p);
+        halo(c, x - 22 * d, y, x + 22 * d, y, p, 0xFFFF9100, 2);
+        halo(c, x, y - 22 * d, x, y + 22 * d, p, 0xFFFF9100, 2);
+        if (label != null) {
+            p.setStyle(Paint.Style.FILL);
+            p.setTextSize(13 * d);
+            p.setColor(0xCC000000);
+            float w = p.measureText(label);
+            float lx = Math.max(4 * d, x - w / 2 - 4 * d);
+            c.drawRect(lx, y - 52 * d, lx + w + 8 * d, y - 30 * d, p);
+            p.setColor(0xFFFFFFFF);
+            c.drawText(label, lx + 4 * d, y - 35 * d, p);
+        }
     }
 
     private TextView btn(String t, int bg, View.OnClickListener l) {
@@ -635,6 +726,7 @@ final class Picker {
                 f.setColor(0x1800E676);
                 c.drawRect(z[0], z[1], z[2], z[3], f);
                 drawZone(c, p, z[0], z[1], z[2], z[3], rows, cols, sel, d);
+                drawArrow(c, p, z[0], z[1], z[2], z[3], arrow, d);
             }
         }
     }
