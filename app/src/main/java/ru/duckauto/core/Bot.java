@@ -18,7 +18,7 @@ public final class Bot {
         public volatile int ducks, clicks, fed, skipped, expensive, pstop, busy, ready, sale, breed, popups, wins;
         public volatile long scanMs, swipeMs;
         public volatile int adsClaimed, adsWatched, adsNoAds, adsReal, adsFails, adsPasses;
-        public volatile int merges, mergeFails, swaps;
+        public volatile int merges, mergeFails, swaps, opened;
         public volatile long start, end;
         int flushedClicks, flushedAds;
     }
@@ -292,6 +292,7 @@ public final class Bot {
         if (s.ducks > 0) b.append("уток: ").append(s.ducks).append(", кликов: ").append(s.clicks);
         if (s.adsClaimed > 0) { if (b.length() > 0) b.append("; "); b.append("реклам: ").append(s.adsClaimed); }
         if (s.merges > 0) { if (b.length() > 0) b.append("; "); b.append("соединений: ").append(s.merges); }
+        if (s.opened > 0) { if (b.length() > 0) b.append("; "); b.append("открыто: ").append(s.opened); }
         if (s.swaps > 0) { if (b.length() > 0) b.append("; "); b.append("перестановок: ").append(s.swaps); }
         return b.length() > 0 ? "\n" + b : "";
     }

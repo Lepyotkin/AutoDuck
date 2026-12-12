@@ -201,6 +201,41 @@ public class MergeTests {
         check(sim.mergedByType.getOrDefault(1, 0) >= 2, "обычные предметы соединялись: " + sim.mergedByType);
     }
 
+    /** Сундук с таймером — «не трогать», готовый сундук — «открывать нажатием»: открывается ровно когда таймер вышел. */
+    static void openTimerChest() {
+        final MergeSim sim = randomBoard(71, 1, 2, 3);
+        sim.put(3, 3, 8);                 // сундук с таймером (тип 8), готовый сундук — тип 9
+        sim.openType = 9;
+        sim.at(12000, () -> sim.board[3 * 7 + 3] = 9);   // таймер вышел
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        Map<Integer, String> ids = teach(sim, b, c, new HashSet<>(Arrays.asList(8)), 1, 2, 3, 4, 5, 8, 9);
+        List<Merge.MItem> items = Merge.load(c);
+        for (Merge.MItem it : items) if (it.id.equals(ids.get(9))) it.mode = Merge.OPEN;
+        Merge.save(c, items);
+        c.set("mIdleStop", Double.valueOf(1));
+        b.runSync(Bot.MERGE);
+        eq(1, sim.opened, "сундук открыт один раз");
+        eq(0, sim.mergedByType.getOrDefault(8, 0) + sim.mergedByType.getOrDefault(9, 0), "сундуки не соединялись");
+        eq(1, b.stats.opened, "в отчёте: открыто 1");
+        check(sim.events.indexOf("opened") >= 0, "нажатие по готовому сундуку было");
+        eq(0, sim.pairsLeft(), "обычные предметы соединены до конца");
+
+        // сундук, который не открывается: три нажатия и пауза, а не бесконечные клики
+        final MergeSim s2 = randomBoard(72, 1, 2, 3);
+        s2.put(3, 3, 9);
+        s2.openType = -1;
+        Cfg c2 = cfg();
+        Bot b2 = bot(s2, c2);
+        Map<Integer, String> ids2 = teach(s2, b2, c2, null, 1, 2, 3, 4, 5, 9);
+        List<Merge.MItem> items2 = Merge.load(c2);
+        for (Merge.MItem it : items2) if (it.id.equals(ids2.get(9))) it.mode = Merge.OPEN;
+        Merge.save(c2, items2);
+        c2.set("mIdleStop", Double.valueOf(1));
+        b2.runSync(Bot.MERGE);
+        CoreTests.between(1, 3, b2.stats.opened, "нажатий по неоткрывающемуся сундуку: " + b2.stats.opened);
+    }
+
     static void priorityAndStrategy() {
         // два вида предметов: первым соединяется тот, что выше в списке
         MergeSim sim = new MergeSim(7, 7);

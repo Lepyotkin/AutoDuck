@@ -160,7 +160,7 @@ public final class MergeActivity extends Activity {
         if (!items.isEmpty()) {
             LinearLayout c4 = Ui.card(this);
             c4.addView(Ui.text(this, "Список предметов", 13, Ui.SUB, true));
-            c4.addView(Ui.text(this, "Нажмите на «соединять / не трогать», чтобы переключить. ↑↓ меняют приоритет внутри категории, ✎ — все настройки предмета.", 12.5f, Ui.SUB, false));
+            c4.addView(Ui.text(this, "Нажмите на «соединять / не трогать», чтобы переключить. Предметы с таймером (сундук) — «не трогать»; а как он выглядит без таймера, добавьте отдельным предметом «открывать нажатием»: бот сам нажмёт на него, когда таймер выйдет. ↑↓ меняют приоритет внутри категории, ✎ — все настройки предмета.", 12.5f, Ui.SUB, false));
             List<Merge.MItem> sorted = Merge.sorted(items, cats);
             int i = 0;
             while (i < sorted.size()) {
@@ -288,8 +288,8 @@ public final class MergeActivity extends Activity {
             mode = Ui.text(this, "пустая клетка", 13.5f, Ui.SUB, true);
         } else {
             boolean on = it.merges();
-            String label = on ? (c != null && !c.merge ? "● соединять (но категория выключена)" : "● соединять") : "○ не трогать";
-            mode = Ui.text(this, label, 13.5f, on && (c == null || c.merge) ? Ui.GREEN : Ui.SUB, true);
+            String label = it.opens() ? "● открывать нажатием" : on ? (c != null && !c.merge ? "● соединять (но категория выключена)" : "● соединять") : "○ не трогать";
+            mode = Ui.text(this, label, 13.5f, it.opens() || (on && (c == null || c.merge)) ? Ui.GREEN : Ui.SUB, true);
             mode.setPadding(0, Ui.dp(this, 3), Ui.dp(this, 12), Ui.dp(this, 3));
             mode.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -500,6 +500,7 @@ public final class MergeActivity extends Activity {
             .setItems(new String[]{
                 "Новый предмет — соединять",
                 "Новый предмет — не трогать",
+                "Новый предмет — открывать нажатием (готовый сундук)",
                 "Пустая клетка",
                 "Ещё один вид уже добавленного предмета…",
                 "Новый предмет — следующий в цепочке после…",
@@ -507,9 +508,10 @@ public final class MergeActivity extends Activity {
                 @Override public void onClick(DialogInterface d, int which) {
                     if (which == 0) askName(k, Merge.MERGE, null);
                     else if (which == 1) askName(k, Merge.SKIP, null);
-                    else if (which == 2) addEmpty(k);
-                    else if (which == 3) variantOf(k, items);
-                    else pickRelative(k, items, which == 4);
+                    else if (which == 2) askName(k, Merge.OPEN, null);
+                    else if (which == 3) addEmpty(k);
+                    else if (which == 4) variantOf(k, items);
+                    else pickRelative(k, items, which == 5);
                 }
             })
             .setNegativeButton("Отмена", null)
@@ -695,7 +697,7 @@ public final class MergeActivity extends Activity {
     private void itemMenu(final String id) {
         final Merge.MItem it = find(id);
         if (it == null) return;
-        String[] a = {"Переименовать", "Режим: соединять / не трогать / пустая клетка", "Категория…",
+        String[] a = {"Переименовать", "Режим: соединять / не трогать / открывать / пустая клетка", "Категория…",
             "Виды предмета (" + it.sigs.size() + ")…", "Что получается после соединения…",
             "Остановить мердж, когда на поле ≥ N таких", "Удалить"};
         new AlertDialog.Builder(this)
@@ -724,10 +726,10 @@ public final class MergeActivity extends Activity {
     }
 
     private void pickMode(final String id) {
-        final String[] modes = {Merge.MERGE, Merge.SKIP, Merge.EMPTY};
+        final String[] modes = {Merge.MERGE, Merge.SKIP, Merge.OPEN, Merge.EMPTY};
         new AlertDialog.Builder(this)
             .setTitle("Как поступать с этим предметом")
-            .setItems(new String[]{"Соединять", "Не трогать (максимальный уровень, украшение)", "Это пустая клетка"}, new DialogInterface.OnClickListener() {
+            .setItems(new String[]{"Соединять", "Не трогать (максимальный уровень, украшение, сундук с таймером)", "Открывать нажатием (сундук, у которого вышел таймер)", "Это пустая клетка"}, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, final int which) {
                     modify(id, new Edit() { @Override public void apply(Merge.MItem it) { it.mode = modes[which]; } });
                 }

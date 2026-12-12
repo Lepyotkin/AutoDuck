@@ -31,7 +31,7 @@ import ru.duckauto.core.Types.Zone;
  */
 public final class Merge {
     public static final int G = 8, N = G * G * 3;
-    public static final String MERGE = "merge", SKIP = "skip", EMPTY = "empty";
+    public static final String MERGE = "merge", SKIP = "skip", EMPTY = "empty", OPEN = "open";
 
     // ---------- предметы ----------
     public static final class MItem {
@@ -40,6 +40,8 @@ public final class Merge {
         public final List<int[]> sigs = new ArrayList<>();
         public boolean merges() { return MERGE.equals(mode); }
         public boolean empty() { return EMPTY.equals(mode); }
+        /** Предмет, который не соединяют, а открывают нажатием (сундук, у которого закончился таймер). */
+        public boolean opens() { return OPEN.equals(mode); }
     }
 
     @SuppressWarnings("unchecked")
@@ -53,7 +55,7 @@ public final class Merge {
             if (it.id == null) continue;
             it.name = str(m.get("name")) != null ? str(m.get("name")) : it.id;
             String mode = str(m.get("mode"));
-            if (SKIP.equals(mode) || EMPTY.equals(mode)) it.mode = mode;
+            if (SKIP.equals(mode) || EMPTY.equals(mode) || OPEN.equals(mode)) it.mode = mode;
             it.next = str(m.get("next"));
             it.cat = str(m.get("cat"));
             it.stopAt = m.get("stopAt") instanceof Number ? ((Number) m.get("stopAt")).intValue() : 0;
@@ -570,7 +572,7 @@ public final class Merge {
             for (Det x : sc.dets) if (x.it == it) n++;
             if (it.empty()) b.append("· ").append(it.name).append(" (пустая клетка)\n");
             else b.append(syms.charAt(Math.min(i, syms.length() - 1))).append(" ").append(it.name)
-                .append(it.merges() ? (canMerge(it, cats) ? "" : " (категория не соединяется)") : " (не трогать)")
+                .append(it.opens() ? " (открывать нажатием)" : it.merges() ? (canMerge(it, cats) ? "" : " (категория не соединяется)") : " (не трогать)")
                 .append(": ").append(n).append(" шт.\n");
         }
         b.append("\nЯчеек: ").append(sc.total).append(", опознано: ").append(sc.known()).append(", не опознано: ").append(sc.unknown);
@@ -632,6 +634,8 @@ public final class Merge {
         itemBlocked.clear();
         votes.clear();
         okEver.clear();
+        openSeen.clear();
+        openTaps.clear();
         merges = 0;
         noBatch = false;
         lastSay = 0;
@@ -1079,6 +1083,53 @@ public final class Merge {
         return false;
     }
 
+    // ----- предметы «открывать нажатием» -----
+    private final Map<Integer, Long> openSeen = new HashMap<>();   // ячейка → когда впервые увидели готовый предмет
+    private final Map<Integer, long[]> openTaps = new HashMap<>(); // ячейка → {время последнего нажатия, нажатий подряд, пауза до}
+
+    /**
+     * Нажимает на предметы с режимом «открывать нажатием». Предмет должен простоять готовым не меньше 0,6 с (не мелькнуть),
+     * повторно нажимаем не чаще раза в «mOpenGap»; если после трёх нажатий он всё ещё на месте — оставляем его на 2 минуты.
+     * Окно награды после открытия закрывается обычным способом. true — было нажатие (кадр устарел).
+     */
+    private boolean openReady(Scan sc) {
+        long now = dev.now();
+        Set<Integer> present = new HashSet<>();
+        Det target = null;
+        for (Det x : sc.dets) {
+            if (!x.it.opens()) continue;
+            present.add(x.cell.idx);
+            Long first = openSeen.get(x.cell.idx);
+            if (first == null) { openSeen.put(x.cell.idx, now); continue; }
+            if (target != null || now - first < 600) continue;
+            long[] r = openTaps.get(x.cell.idx);
+            if (r != null && now < r[2]) continue;
+            if (r != null && now - r[0] < Math.max(1000, cfg.l("mOpenGap"))) continue;
+            target = x;
+        }
+        openSeen.keySet().retainAll(present);
+        if (target == null) return false;
+        long[] r = openTaps.get(target.cell.idx);
+        if (r == null || now - r[0] > 30000) { r = new long[]{0, 0, 0}; openTaps.put(target.cell.idx, r); }
+        if (r[1] >= 3) {
+            r[1] = 0;
+            r[2] = now + 120000;
+            bot.toast("«" + target.it.name + "» не открывается после трёх нажатий — оставляю на 2 минуты");
+            dev.log("merge", "предмет «" + target.it.name + "» не открылся, пауза 2 минуты");
+            return false;
+        }
+        r[0] = now;
+        r[1]++;
+        bot.say("📦 Открываю «" + target.it.name + "»…");
+        dev.log("merge", "открываю «" + target.it.name + "» в ячейке " + target.cell.r + "," + target.cell.c);
+        dev.tap((int) Math.round(target.cell.cx), (int) Math.round(target.cell.cy), 60);
+        bot.stats.opened++;
+        bot.sleep(800);
+        Frame g = grab();
+        if (g != null && !rewardClick(g, false)) windowsClosed();
+        return true;
+    }
+
     /** Основной цикл режима «Мердж». */
     public void body() {
         reset();
@@ -1114,6 +1165,9 @@ public final class Merge {
             if (watchField(f, sc, pend.isEmpty())) continue;
             why = stopWhy(sc);
             if (why != null) { bot.autoStop(why); break; }
+
+            // готовые к открытию предметы (сундук, у которого вышел таймер) — нажать
+            if (openReady(sc)) continue;
 
             int limit = Math.max(1, Math.min(8, cfg.i("mMulti")));
             List<Pair> ps = plan(sc.dets, limit, dev.now());

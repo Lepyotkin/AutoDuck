@@ -35,6 +35,7 @@ public class MergeSim extends SimDevice {
     public String rewardLabel;             // надпись на кнопке (для проверки «это покупка»)
     public int rewardTaps;                 // сколько раз нажали на кнопку/крестик награды
     public boolean rewardCover = true;     // окно награды закрывает поле (иначе поле видно, как при «мелкой» награде)
+    public int openType = -1, opened;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
     public final List<Integer> mergedTypes = new ArrayList<>();
     public final Map<Integer, Integer> mergedByType = new HashMap<>();
@@ -136,6 +137,8 @@ public class MergeSim extends SimDevice {
         super.tap(x, y, pressMs);
         boolean hit = (reward == 1 && x >= 0.22 * w && x <= 0.78 * w && y >= 0.79 * h && y <= 0.85 * h)
             || (reward == 2 && Math.abs(x - 0.88 * w) <= 0.04 * w && Math.abs(y - 0.20 * h) <= 0.04 * w);
+        int ci = cellAt(x, y);
+        if (openType > 0 && ci >= 0 && board[ci] == openType && reward == 0) { board[ci] = 0; opened++; events.add("opened"); }
         if (hit) {
             rewardTaps++;
             events.add("reward-tap");

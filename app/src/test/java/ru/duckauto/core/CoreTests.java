@@ -572,6 +572,7 @@ public class CoreTests {
         run("Упорядочивание: по категориям", MergeTests::sortByCategories);
         run("Упорядочивание: потерянные жесты", MergeTests::sortLostGestures);
         run("Мердж: окна наград", MergeTests::rewardWindows);
+        run("Мердж: сундук с таймером", MergeTests::openTimerChest);
         run("Мердж: способ перетаскивания (линия / удержание)", MergeTests::dragModes);
         run("Кормление: слова «занята» настраиваются", CoreTests::busyWords);
         System.out.println();
