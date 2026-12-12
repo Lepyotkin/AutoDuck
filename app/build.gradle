@@ -6,17 +6,36 @@ android {
     namespace 'ru.duckauto.app'
     compileSdk 34
 
+    // Подпись всегда одним и тем же ключом: иначе каждая сборка на GitHub получает свой случайный отладочный ключ,
+    // и Android не ставит новую версию поверх старой («приложение не установлено», пока не удалишь прежнее).
+    // Ключ лежит в репозитории намеренно: это личный инструмент, а не магазинное приложение.
+    signingConfigs {
+        duck {
+            storeFile file('../keystore/duckauto.p12')
+            storeType 'pkcs12'
+            storePassword 'duckauto'
+            keyAlias 'duckauto'
+            keyPassword 'duckauto'
+        }
+    }
+
     defaultConfig {
         applicationId 'ru.duckauto'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        // номер версии растёт с каждой сборкой на GitHub — так Android видит обновление
+        def run = System.getenv('GITHUB_RUN_NUMBER')
+        versionCode run ? run.toInteger() + 100 : 1
+        versionName run ? "1.0.${run}" : '1.0'
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.duck
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.duck
         }
     }
 

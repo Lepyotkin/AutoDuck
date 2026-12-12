@@ -381,7 +381,7 @@ final class Picker {
             // что двигаем
             LinearLayout chipRow = new LinearLayout(c);
             chipRow.setOrientation(LinearLayout.HORIZONTAL);
-            String[] names = {"Всё", "◀ Лево", "Право ▶", "▲ Верх", "Низ ▼"};
+            String[] names = {"Всё", "← Лево", "Право →", "↑ Верх", "Низ ↓"};
             for (int k = 0; k < 5; k++) {
                 final int kk = k;
                 chips[k] = chip(names[k], new OnClickListener() { @Override public void onClick(View v) { sel = kk; refresh(); } });
@@ -389,52 +389,44 @@ final class Picker {
             }
             body.addView(chipRow);
 
-            // стрелки + шаг + сетка
-            LinearLayout mid = new LinearLayout(c);
-            mid.setOrientation(LinearLayout.HORIZONTAL);
-            mid.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout cross = new LinearLayout(c);
-            cross.setOrientation(LinearLayout.VERTICAL);
-            up = arrow("▲", 0, -1);
-            down = arrow("▼", 0, 1);
-            left = arrow("◀", -1, 0);
-            right = arrow("▶", 1, 0);
-            cross.addView(up, arrowLp());
-            LinearLayout lr = new LinearLayout(c);
-            lr.setOrientation(LinearLayout.HORIZONTAL);
-            lr.addView(left, arrowLp());
-            View gap = new View(c);
-            lr.addView(gap, new LinearLayout.LayoutParams(i(10), i(10)));
-            lr.addView(right, arrowLp());
-            cross.addView(lr);
-            cross.addView(down, arrowLp());
-            ((LinearLayout.LayoutParams) up.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
-            ((LinearLayout.LayoutParams) down.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
-            mid.addView(cross);
+            // стрелки: в один ряд, поровну — ни одна не может уехать за край панели
+            LinearLayout arrows = new LinearLayout(c);
+            arrows.setOrientation(LinearLayout.HORIZONTAL);
+            left = arrow("←", -1, 0);
+            up = arrow("↑", 0, -1);
+            down = arrow("↓", 0, 1);
+            right = arrow("→", 1, 0);
+            arrows.addView(left, arrowLp());
+            arrows.addView(up, arrowLp());
+            arrows.addView(down, arrowLp());
+            arrows.addView(right, arrowLp());
+            body.addView(arrows);
 
-            LinearLayout side = new LinearLayout(c);
-            side.setOrientation(LinearLayout.VERTICAL);
-            side.setPadding(i(10), 0, 0, 0);
-            side.addView(label("Шаг, px", 12, 0xFFB0BEC5));
+            // шаг
             LinearLayout stepRow = new LinearLayout(c);
             stepRow.setOrientation(LinearLayout.HORIZONTAL);
+            stepRow.setGravity(Gravity.CENTER_VERTICAL);
+            stepRow.addView(label("Шаг, px", 12, 0xFFB0BEC5));
             final int[] sv = {1, 5, 20};
             for (int k = 0; k < 3; k++) {
-                final int v = sv[k], kk = k;
+                final int v = sv[k];
                 steps[k] = chip(String.valueOf(v), new OnClickListener() { @Override public void onClick(View x) { step = v; refresh(); } });
                 stepRow.addView(steps[k]);
             }
-            side.addView(stepRow);
+            body.addView(stepRow);
+
+            // сетка поля
             if (hasGrid) {
                 rowsText = label("", 15, Color.WHITE);
                 colsText = label("", 15, Color.WHITE);
-                side.addView(stepper("Строк", rowsText, true));
-                side.addView(stepper("Столбцов", colsText, false));
+                LinearLayout gridRow = new LinearLayout(c);
+                gridRow.setOrientation(LinearLayout.HORIZONTAL);
+                gridRow.addView(stepper("Строк", rowsText, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                gridRow.addView(stepper("Столбцов", colsText, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                body.addView(gridRow);
             } else {
                 rowsText = colsText = null;
             }
-            mid.addView(side, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            body.addView(mid);
 
             // кнопки
             LinearLayout act = new LinearLayout(c);
@@ -494,14 +486,15 @@ final class Picker {
         }
 
         private LinearLayout.LayoutParams arrowLp() {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(i(54), i(48));
-            p.setMargins(i(2), i(2), i(2), i(2));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, i(52), 1);
+            p.setMargins(i(3), i(3), i(3), i(3));
             return p;
         }
 
         /** Стрелка: нажатие — один шаг, удержание — повтор. */
         private TextView arrow(String t, final int dx, final int dy) {
-            final TextView v = label(t, 22, Color.WHITE);
+            final TextView v = label(t, 26, Color.WHITE);
+            v.setTypeface(Typeface.DEFAULT_BOLD);
             v.setGravity(Gravity.CENTER);
             GradientDrawable b = new GradientDrawable();
             b.setColor(0xFF3949AB);
@@ -534,15 +527,15 @@ final class Picker {
             LinearLayout r = new LinearLayout(getContext());
             r.setOrientation(LinearLayout.HORIZONTAL);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            TextView n = label(name, 12, 0xFFB0BEC5);
+            TextView n = label(name, 11.5f, 0xFFB0BEC5);
             r.addView(n, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             TextView minus = chip("−", new OnClickListener() { @Override public void onClick(View v) { grid(isRows, -1); } });
             TextView plus = chip("+", new OnClickListener() { @Override public void onClick(View v) { grid(isRows, 1); } });
-            minus.setLayoutParams(new LinearLayout.LayoutParams(i(40), ViewGroup.LayoutParams.WRAP_CONTENT));
-            plus.setLayoutParams(new LinearLayout.LayoutParams(i(40), ViewGroup.LayoutParams.WRAP_CONTENT));
+            minus.setLayoutParams(new LinearLayout.LayoutParams(i(34), ViewGroup.LayoutParams.WRAP_CONTENT));
+            plus.setLayoutParams(new LinearLayout.LayoutParams(i(34), ViewGroup.LayoutParams.WRAP_CONTENT));
             value.setGravity(Gravity.CENTER);
             r.addView(minus);
-            r.addView(value, new LinearLayout.LayoutParams(i(30), ViewGroup.LayoutParams.WRAP_CONTENT));
+            r.addView(value, new LinearLayout.LayoutParams(i(26), ViewGroup.LayoutParams.WRAP_CONTENT));
             r.addView(plus);
             return r;
         }
