@@ -39,6 +39,13 @@ android {
         }
     }
 
+    // эталонные настройки (settings/etalon.json) вшиваются в приложение: кнопка «Загрузить эталонные настройки»
+    sourceSets {
+        main {
+            assets.srcDirs = ['../settings']
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

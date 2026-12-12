@@ -319,6 +319,28 @@ public class CoreTests {
         check(z != null && Math.abs((z.y1 + z.y2) / 2 - 0.7) < 0.01, "swipeY перенесён в зону");
     }
 
+    /** Эталонные настройки (settings/etalon.json) должны загружаться целиком в любой версии: каждый ключ известен и нужного типа. */
+    static void etalon() throws Exception {
+        String json = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("settings/etalon.json")), "UTF-8");
+        Map<String, Object> src = Json.parseObject(json);
+        Cfg c = cfg();
+        c.set("gamePkg", "my.game");
+        c.set("totalClicks", 7.0);
+        int n = c.importJson(json, true);
+        int personal = 0;
+        for (String k : new String[]{"gamePkg", "gameName", "totalClicks", "totalAds", "onboarded", "mItems", "mCats"}) if (src.containsKey(k)) personal++;
+        eq(src.size() - personal, n, "все ключи эталона приняты (неизвестные или не того типа: " + (src.size() - personal - n) + ")");
+        eq("my.game", c.s("gamePkg"), "игра не затёрта");
+        eq(7, c.i("totalClicks"), "счётчик не затёрт");
+        eq("tapRight", c.s("nextMode"), "режим листания из эталона");
+        eq(7, c.i("mRows"), "сетка 7×7");
+        Types.Zone z = c.zone("mRegion");
+        check(z != null && Math.abs(z.x1 - 0.072) < 1e-6 && Math.abs(z.y2 - 0.696) < 1e-6, "поле мерджа из эталона");
+        eq(125, ((Number) ((Map<?, ?>) ((Map<?, ?>) c.get("clicks")).get("COMMON")).get("default")).intValue(), "таблица кликов из эталона");
+        // полный импорт тоже принимает всё
+        eq(src.size(), cfg().importJson(json), "полный импорт эталона");
+    }
+
     static void readZone() {
         SimDevice sim = new SimDevice().add(new Duck("COMMON", 1).price(5));
         Cfg c = cfg();
@@ -521,6 +543,7 @@ public class CoreTests {
         run("Свайп не листает — не кормим", CoreTests::deadSwipe);
         run("Тап справа / по шарику", CoreTests::nextModes);
         run("Зона свайпа", CoreTests::swipeZoneUse);
+        run("Эталонные настройки", CoreTests::etalon);
         run("Зона чтения текста", CoreTests::readZone);
         run("Пакетные клики отклонены системой", CoreTests::batchRejected);
         run("Реклама", CoreTests::ads);

@@ -140,6 +140,7 @@ public final class SettingsActivity extends Activity {
         head("Данные");
         go("Экспорт настроек", "Отправить или скопировать в буфер", new Runnable() { @Override public void run() { exportCfg(); } });
         go("Импорт настроек", "Из этого приложения или из резервной копии скрипта Duck Auto для AutoX.js", new Runnable() { @Override public void run() { importCfg(); } });
+        go("Загрузить эталонные настройки", "Проверенный набор значений, вшитый в приложение. Выбранная игра, счётчики и предметы мерджа не меняются", new Runnable() { @Override public void run() { loadEtalon(); } });
         go("Сбросить все настройки", "Выбранная игра и счётчики сохранятся", new Runnable() { @Override public void run() { resetAll(); } });
     }
 
@@ -439,6 +440,31 @@ public final class SettingsActivity extends Activity {
                         render();
                     } catch (RuntimeException ex) {
                         Ui.info(SettingsActivity.this, "Не получилось", "Текст не похож на настройки: " + ex.getMessage());
+                    }
+                }
+            })
+            .setNegativeButton("Отмена", null)
+            .show();
+    }
+
+    private void loadEtalon() {
+        new AlertDialog.Builder(this)
+            .setTitle("Загрузить эталонные настройки?")
+            .setMessage("Все значения станут как в эталоне (в том числе поле мерджа и способ листания). Выбранная игра, счётчики и ваши предметы мерджа останутся. Советуем сначала сделать экспорт.")
+            .setPositiveButton("Загрузить", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    try {
+                        java.io.InputStream in = getAssets().open("etalon.json");
+                        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        in.close();
+                        int k = cfg.importJson(out.toString("UTF-8"), true);
+                        Toast.makeText(SettingsActivity.this, "Эталон загружен, настроек: " + k, Toast.LENGTH_LONG).show();
+                        render();
+                    } catch (Exception ex) {
+                        Ui.info(SettingsActivity.this, "Не получилось", String.valueOf(ex));
                     }
                 }
             })

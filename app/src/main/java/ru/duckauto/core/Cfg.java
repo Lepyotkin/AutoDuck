@@ -207,9 +207,20 @@ public final class Cfg {
      * @return сколько ключей применено
      */
     @SuppressWarnings("unchecked")
-    public synchronized int importJson(String json) {
+    public synchronized int importJson(String json) { return importJson(json, false); }
+
+    /**
+     * keepPersonal — не трогать выбранную игру, счётчики и накопленные предметы/категории мерджа
+     * (нужно для загрузки эталонных настроек поверх рабочих).
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized int importJson(String json, boolean keepPersonal) {
         Map<String, Object> src = Json.parseObject(json);
         if (src.get("cfg") instanceof Map) src = (Map<String, Object>) src.get("cfg");
+        if (keepPersonal) {
+            src = new LinkedHashMap<>(src);
+            for (String k : new String[]{"gamePkg", "gameName", "totalClicks", "totalAds", "onboarded", "mItems", "mCats"}) src.remove(k);
+        }
         int n = merge(src, true);
         save();
         return n;
