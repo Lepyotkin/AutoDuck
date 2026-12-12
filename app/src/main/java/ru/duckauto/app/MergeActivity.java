@@ -117,6 +117,13 @@ public final class MergeActivity extends Activity {
         c2.addView(Ui.button(this, "📷  Снять поле и найти предметы", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { Engine en = Engine.get(); if (en != null) en.target = null; snapField(); }
         }));
+        c2.addView(Ui.button(this, "🏷  Снять и назвать автоматически (по карточкам)", Ui.GRAY, new View.OnClickListener() {
+            @Override public void onClick(View v) { Engine en = Engine.get(); if (en != null) en.target = null; autoName(); }
+        }));
+        c2.addView(Ui.button(this, "🔎  Проба: прочитать карточку выбранного предмета", Ui.GRAY, new View.OnClickListener() {
+            @Override public void onClick(View v) { probeCard(); }
+        }));
+        c2.addView(Ui.text(this, "Автоназвание: бот нажимает по разу на каждый неопознанный вид, читает «НАЗВАНИЕ [уровень]» внизу экрана и сам создаёт категории (по названию), предметы и цепочки по уровням. Сначала нажмите «Проба» и убедитесь, что текст карточки читается.", 12.5f, Ui.SUB, false));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.addView(half("🗂 Категории", new View.OnClickListener() {
@@ -549,20 +556,72 @@ public final class MergeActivity extends Activity {
     }
 
     /** Неопознанные ячейки поля по кадру: группы одинаковых, с миниатюрами. Общее для кнопки в приложении и на панели. */
+    static Cand toCand(Frame f, Merge.Cand c) {
+        Cand k = new Cand();
+        k.sig = c.sig;
+        k.count = c.count;
+        Frame.Crop cr = f.crop(c.x1, c.y1, c.x2, c.y2);
+        int[] px = new int[cr.px.length];
+        for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | cr.px[i];
+        k.thumb = Bitmap.createBitmap(px, cr.w, cr.h, Bitmap.Config.ARGB_8888);
+        return k;
+    }
+
     static List<Cand> candsFrom(Engine e, Frame f) {
-        List<Merge.Cand> found = e.bot.merge.collect(f);
         List<Cand> out = new ArrayList<>();
-        for (Merge.Cand c : found) {
-            Cand k = new Cand();
-            k.sig = c.sig;
-            k.count = c.count;
-            Frame.Crop cr = f.crop(c.x1, c.y1, c.x2, c.y2);
-            int[] px = new int[cr.px.length];
-            for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | cr.px[i];
-            k.thumb = Bitmap.createBitmap(px, cr.w, cr.h, Bitmap.Config.ARGB_8888);
-            out.add(k);
-        }
+        for (Merge.Cand c : e.bot.merge.collect(f)) out.add(toCand(f, c));
         return out;
+    }
+
+    /** Пробная кнопка: что бот читает в зоне карточки, когда в игре выбран предмет. */
+    private void probeCard() {
+        withFrame("Нажмите в игре на любой предмет на поле — внизу появится его карточка («ЯЙЦО ЛЮБВИ [6]…»). Потом нажмите «Прочитать».", "🔎 Прочитать", new FrameJob() {
+            @Override public void run(Engine e, Frame f) {
+                Merge.Card c = e.bot.merge.readCard();
+                StringBuilder b = new StringBuilder("🔎 Карточка предмета\n");
+                if (c.texts.isEmpty()) b.append("В зоне карточки нет ни одной надписи. Либо предмет не выбран, либо игра не отдаёт текст карточки боту, либо зона карточки лежит не там (Настройки → Мердж → «Зона карточки предмета»).\n");
+                else {
+                    b.append("Надписи в зоне (").append(c.texts.size()).append("):\n");
+                    for (String t : c.texts) b.append("• ").append(t).append('\n');
+                }
+                if (c.ok()) b.append("\nРазобрано: категория «").append(c.category).append("», уровень ").append(c.level)
+                    .append(".\nИмя предмета будет «").append(c.category).append(" [").append(c.level).append("]».");
+                else b.append("\nНе разобрано: нужна надпись вида «НАЗВАНИЕ [число]».");
+                e.report = b.toString();
+                Logger.log("merge", b.toString().replace('\n', '|'));
+            }
+        });
+    }
+
+    /** Нажимает по разу на каждый неопознанный вид, читает названия и добавляет предметы с категориями и цепочками по уровням. */
+    private void autoName() {
+        withFrame("Откройте экран мерджа. Бот нажмёт по разу на ячейку каждого неопознанного вида (кнопок карточки не трогает) и прочитает названия. Пустые клетки, замки и сундуки с таймером лучше добавить заранее. Нажмите «Начать».", "🏷 Начать", new FrameJob() {
+            @Override public void run(Engine e, Frame f) {
+                List<Merge.Cand> found = e.bot.merge.collect(f);
+                if (found.isEmpty()) { e.dev.toast("Новых предметов не найдено — всё на поле уже известно"); return; }
+                e.dev.toast("Читаю названия, видов: " + found.size());
+                List<Merge.Named> named = e.bot.merge.readNames(f, found);
+                int added = 0, variants = 0, unread = 0;
+                List<Cand> rest = new ArrayList<>();
+                java.util.Set<String> before = new java.util.HashSet<>();
+                for (Merge.MItem it : Merge.load(cfg)) before.add(it.id);
+                for (Merge.Named n : named) {
+                    Cand k = toCand(f, n.cand);
+                    if (n.card != null && n.card.ok() && !n.stale) {
+                        Merge.MItem it = Merge.addNamed(cfg, n.card.category, n.card.level, k.sig);
+                        savePng(sampleFile(k.sig), k.thumb);
+                        if (before.add(it.id)) added++; else variants++;
+                    } else { unread++; rest.add(k); }
+                }
+                int links = Merge.linkByLevel(cfg);
+                e.cands = rest;
+                String msg = "Новых предметов: " + added + ", видов к уже добавленным: " + variants + ", связей в цепочках: " + links
+                    + (unread > 0 ? ". Не прочитано: " + unread + " — назовите вручную (пустые клетки тоже здесь)" : "");
+                e.dev.toast(msg);
+                e.report = "🏷 " + msg;
+                Logger.log("merge", msg);
+            }
+        });
     }
 
     private void snapField() {

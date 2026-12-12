@@ -37,6 +37,7 @@ public final class Merge {
     public static final class MItem {
         public String id, name, mode = MERGE, next, cat;   // cat — id категории или null
         public int stopAt;
+        public int level;   // уровень из названия карточки «ЯЙЦО [6]»; 0 — неизвестен
         public final List<int[]> sigs = new ArrayList<>();
         public boolean merges() { return MERGE.equals(mode); }
         public boolean empty() { return EMPTY.equals(mode); }
@@ -59,6 +60,7 @@ public final class Merge {
             it.next = str(m.get("next"));
             it.cat = str(m.get("cat"));
             it.stopAt = m.get("stopAt") instanceof Number ? ((Number) m.get("stopAt")).intValue() : 0;
+            it.level = m.get("level") instanceof Number ? ((Number) m.get("level")).intValue() : 0;
             if (m.get("sigs") instanceof List) {
                 for (Object s : (List<Object>) m.get("sigs")) {
                     int[] a = unhex(str(s));
@@ -80,6 +82,7 @@ public final class Merge {
             m.put("next", it.next);
             m.put("cat", it.cat);
             m.put("stopAt", Double.valueOf(it.stopAt));
+            if (it.level > 0) m.put("level", Double.valueOf(it.level));
             List<Object> sg = new ArrayList<>();
             for (int[] s : it.sigs) sg.add(hex(s));
             m.put("sigs", sg);
@@ -1081,6 +1084,158 @@ public final class Merge {
             if (rewardClick(f, true) || windowsClosed()) return true;
         }
         return false;
+    }
+
+    // ---------- названия с карточки предмета ----------
+    /** Карточка выбранной ячейки внизу экрана: «ЯЙЦО ЛЮБВИ [6] …» → категория «Яйцо любви», уровень 6. */
+    public static final class Card {
+        public String category;                 // как показывать
+        public String key;                      // категория в верхнем регистре — для сравнения
+        public int level;                       // 0 — не разобрано
+        public final List<String> texts = new ArrayList<>();
+        public boolean ok() { return category != null && level > 0; }
+        public String sameKey() { return key + "|" + level; }
+    }
+
+    private static final Pattern LEVEL = Pattern.compile("\\[\\s*(\\d+)\\s*\\]");
+
+    private static String tidy(String s) {
+        s = s.replace('\u00A0', ' ').replaceAll("\\s+", " ").trim();
+        s = s.replaceAll("^[^\\p{L}\\p{N}]+", "").replaceAll("[^\\p{L}\\p{N}]+$", "");
+        return s;
+    }
+
+    static String sentence(String s) {
+        if (s.isEmpty()) return s;
+        String low = s.toLowerCase(new java.util.Locale("ru"));
+        return low.substring(0, 1).toUpperCase(new java.util.Locale("ru")) + low.substring(1);
+    }
+
+    /** Разбор надписей карточки. rowTol — на сколько пикселей по вертикали надписи считаются одной строкой. */
+    public static Card parseCard(List<Item> its, double rowTol) {
+        Card c = new Card();
+        List<Item> l = new ArrayList<>(its);
+        Collections.sort(l, new Comparator<Item>() {
+            @Override public int compare(Item a, Item b) { return a.cy != b.cy ? Double.compare(a.cy, b.cy) : Double.compare(a.cx, b.cx); }
+        });
+        for (Item it : l) c.texts.add(it.t);
+        for (Item it : l) {
+            java.util.regex.Matcher m = LEVEL.matcher(it.t);
+            if (!m.find()) continue;
+            String before = tidy(it.t.substring(0, m.start()));
+            if (before.isEmpty()) {   // «[6]» отдельной надписью — название слева в той же строке
+                List<Item> left = new ArrayList<>();
+                for (Item o : l) if (o != it && !LEVEL.matcher(o.t).find() && Math.abs(o.cy - it.cy) <= rowTol && o.cx < it.cx) left.add(o);
+                Collections.sort(left, new Comparator<Item>() {
+                    @Override public int compare(Item a, Item b) { return Double.compare(a.cx, b.cx); }
+                });
+                StringBuilder b = new StringBuilder();
+                for (Item o : left) { if (b.length() > 0) b.append(' '); b.append(o.t); }
+                before = tidy(b.toString());
+            }
+            int lv;
+            try { lv = Integer.parseInt(m.group(1)); } catch (NumberFormatException e) { continue; }
+            if (before.isEmpty() || lv <= 0) continue;
+            c.key = before.toUpperCase(new java.util.Locale("ru"));
+            c.category = sentence(before);
+            c.level = lv;
+            break;
+        }
+        return c;
+    }
+
+    Zone cardZonePx() {
+        Zone z = cfg.zone("mCardZone");
+        if (z == null) z = new Zone(0.05, 0.73, 0.95, 0.88);
+        Size s = dev.size();
+        return new Zone(z.x1 * s.w, z.y1 * s.h, z.x2 * s.w, z.y2 * s.h);
+    }
+
+    /** Читает карточку, которая сейчас показана внизу (после нажатия на предмет). */
+    public Card readCard() {
+        List<Item> its = dev.scan(Pattern.compile(".+", Pattern.DOTALL), 90, cardZonePx(), cfg.b("readGameOnly"));
+        return parseCard(its == null ? new ArrayList<Item>() : its, dev.size().h * 0.012);
+    }
+
+    /** Результат опроса одной группы ячеек. */
+    public static final class Named {
+        public Cand cand;
+        public Card card;       // null — карточка не появилась
+        public boolean stale;   // карточка осталась от прежней ячейки — не годится
+    }
+
+    /**
+     * Нажимает по разу на первую ячейку каждой группы, читает карточку. Кнопок карточки не трогает. Если 4 раза подряд
+     * ничего не прочиталось — прекращает (скорее всего, текст карточки не виден боту). Остальные группы приходят без карточки.
+     */
+    public List<Named> readNames(Frame f0, List<Cand> found) {
+        List<Named> out = new ArrayList<>();
+        Card prev = readCard();
+        int bad = 0;
+        long wait = Math.max(200, cfg.l("mCardWait"));
+        double tol = Math.max(3, cfg.d("mCellTol"));
+        for (Cand k : found) {
+            Named n = new Named();
+            n.cand = k;
+            out.add(n);
+            if (bad >= 4) continue;
+            Frame before = dev.frame();
+            int[] b0 = before == null ? null : sig(before, k.x1, k.y1, k.x2, k.y2);
+            dev.tap((int) Math.round((k.x1 + k.x2) / 2), (int) Math.round((k.y1 + k.y2) / 2), 60);
+            Card c = null;
+            for (int t = 0; t < 3; t++) {
+                dev.sleep(t == 0 ? wait : 300);
+                c = readCard();
+                if (c.ok()) break;
+            }
+            if (!c.ok()) { n.card = c; bad++; continue; }
+            // та же карточка, что и у прошлой ячейки, а сама ячейка не изменилась (не выбралась) — это прежняя карточка
+            Frame after = dev.frame();
+            boolean changed = b0 == null || after == null || diff(b0, sig(after, k.x1, k.y1, k.x2, k.y2)) >= tol;
+            if (prev != null && prev.ok() && prev.sameKey().equals(c.sameKey()) && !changed) { n.stale = true; bad++; continue; }
+            n.card = c;
+            prev = c;
+            bad = 0;
+        }
+        return out;
+    }
+
+    /**
+     * Добавляет предмет по карточке: категория = название, уровень из скобок. Если такой предмет уже есть — это ещё один его вид.
+     * Возвращает предмет (новый или прежний).
+     */
+    public static MItem addNamed(Cfg cfg, String category, int level, int[] sig) {
+        Cat cat = null;
+        for (Cat c : loadCats(cfg)) if (c.name.equalsIgnoreCase(category)) { cat = c; break; }
+        if (cat == null) cat = addCat(cfg, category);
+        List<MItem> items = load(cfg);
+        for (MItem it : items) {
+            if (cat.id.equals(it.cat) && it.level == level) {
+                if (sig != null) addSample(cfg, it.id, sig);
+                return it;
+            }
+        }
+        MItem it = addItem(cfg, category + " [" + level + "]", MERGE, sig, cat.id);
+        items = load(cfg);
+        for (MItem x : items) if (x.id.equals(it.id)) { x.level = level; it = x; }
+        save(cfg, items);
+        return it;
+    }
+
+    /** Цепочки по уровням: в каждой категории предмет уровня N → предмет уровня N+1 (если «следующий» ещё не задан вручную). Возвращает число связей. */
+    public static int linkByLevel(Cfg cfg) {
+        int n = 0;
+        List<MItem> items = load(cfg);
+        for (MItem a : items) {
+            if (a.level <= 0 || a.cat == null || a.next != null) continue;
+            for (MItem b : items) {
+                if (b != a && a.cat.equals(b.cat) && b.level == a.level + 1) {
+                    if (setNext(cfg, a.id, b.id)) n++;
+                    break;
+                }
+            }
+        }
+        return n;
     }
 
     // ----- предметы «открывать нажатием» -----

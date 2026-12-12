@@ -236,6 +236,95 @@ public class MergeTests {
         CoreTests.between(1, 3, b2.stats.opened, "нажатий по неоткрывающемуся сундуку: " + b2.stats.opened);
     }
 
+    /** Названия с карточки: категория из текста перед скобками, уровень из скобок, цепочки по уровням. */
+    static void autoNames() {
+        MergeSim sim = new MergeSim(7, 7);
+        sim.chain(1, 2, 3);
+        sim.fill(81, 0.25, 1, 2, 3, 7);
+        sim.cardText.put(1, "ЯЙЦО ЛЮБВИ [4] ♥ 131-178");
+        sim.cardText.put(2, "ЯЙЦО ЛЮБВИ [5] ♥ 200-300");
+        sim.cardText.put(3, "ЯЙЦО ЛЮБВИ [6]");
+        sim.cardText.put(7, "СУНДУК С КОРНОМ [4] 5 500");
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        c.setZone("mRegion", sim.fx1, sim.fy1, sim.fx2, sim.fy2);
+        c.set("mRows", Double.valueOf(sim.rows));
+        c.set("mCols", Double.valueOf(sim.cols));
+        // пустые клетки заранее отмечены (как советует инструкция)
+        int[] keep = sim.board.clone();
+        java.util.Arrays.fill(sim.board, 0);
+        List<Merge.Cand> tiles = b.merge.collect(sim.frame());
+        String emptyId = null;
+        for (Merge.Cand k : tiles) {
+            if (emptyId == null) emptyId = Merge.addItem(c, "Пусто", Merge.EMPTY, k.sig).id; else Merge.addSample(c, emptyId, k.sig);
+        }
+        System.arraycopy(keep, 0, sim.board, 0, keep.length);
+        Frame f = sim.frame();
+        List<Merge.Cand> found = b.merge.collect(f);
+        eq(4, found.size(), "неопознанных видов: 4");
+        List<Merge.Named> named = b.merge.readNames(f, found);
+        int ok = 0;
+        for (Merge.Named n : named) if (n.card != null && n.card.ok()) ok++;
+        eq(4, ok, "карточка прочитана у всех");
+        for (Merge.Named n : named) Merge.addNamed(c, n.card.category, n.card.level, n.cand.sig);
+        int links = Merge.linkByLevel(c);
+        eq(2, links, "связи 4→5→6");
+        final Merge.MItem lov4 = byName(c, "Яйцо любви [4]");
+        check(lov4 != null && lov4.level == 4 && lov4.cat != null, "предмет «Яйцо любви [4]» с уровнем и категорией");
+        Merge.MItem lov5 = byName(c, "Яйцо любви [5]");
+        check(lov5 != null && lov5.id.equals(lov4.next), "после [4] идёт [5]");
+        eq(2, Merge.loadCats(c).size(), "категорий: «Яйцо любви» и «Сундук с корном»");
+        // повторный сбор: всё опознано, нового нет
+        eq(0, b.merge.collect(sim.frame()).size(), "после добавления неопознанных нет");
+
+        // повторное нажатие на тот же предмет — ещё один вид, а не новый предмет
+        Merge.MItem again = Merge.addNamed(c, "Яйцо любви", 4, new int[Merge.N]);
+        eq(lov4.id, again.id, "тот же предмет, добавлен вид");
+        eq(2, byName(c, "Яйцо любви [4]").sigs.size(), "видов у «[4]»: 2");
+    }
+
+    static Merge.MItem byName(Cfg c, String name) {
+        for (Merge.MItem it : Merge.load(c)) if (it.name.equals(name)) return it;
+        return null;
+    }
+
+    /** Пустые клетки не выбираются: карточка от прежней ячейки к ним не приписывается. */
+    static void autoNamesSkipsEmpty() {
+        MergeSim sim = new MergeSim(7, 7);
+        sim.chain(1, 2);
+        sim.fill(82, 0.3, 1, 2);
+        sim.cardText.put(1, "ЯЙЦО [1]");
+        sim.cardText.put(2, "ЯЙЦО [2]");
+        Cfg c = cfg();
+        Bot b = bot(sim, c);
+        c.setZone("mRegion", sim.fx1, sim.fy1, sim.fx2, sim.fy2);
+        c.set("mRows", Double.valueOf(sim.rows));
+        c.set("mCols", Double.valueOf(sim.cols));
+        Frame f = sim.frame();
+        List<Merge.Cand> found = b.merge.collect(f);
+        List<Merge.Named> named = b.merge.readNames(f, found);
+        int ok = 0;
+        for (Merge.Named n : named) if (n.card != null && n.card.ok() && !n.stale) ok++;
+        check(ok <= 2, "названы не больше двух видов предметов, пустые не названы: " + ok);
+        check(ok >= 1, "хотя бы один предмет назван");
+    }
+
+    static void parseCardTexts() {
+        java.util.List<Types.Item> its = new java.util.ArrayList<>();
+        its.add(new Types.Item("ЯЙЦО ЛЮБВИ [6] 131-178", 300, 2000));
+        Merge.Card c = Merge.parseCard(its, 30);
+        check(c.ok() && c.category.equals("Яйцо любви") && c.level == 6, "одной надписью: " + c.category + " " + c.level);
+        its.clear();
+        its.add(new Types.Item("[12]", 400, 1990));
+        its.add(new Types.Item("ЯЙЦО", 250, 2000));
+        its.add(new Types.Item("ШАНС ПОЛУЧИТЬ 100000", 300, 2100));
+        c = Merge.parseCard(its, 30);
+        check(c.ok() && c.category.equals("Яйцо") && c.level == 12, "«[12]» отдельно: " + c.category + " " + c.level);
+        its.clear();
+        its.add(new Types.Item("СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270", 300, 1900));
+        check(!Merge.parseCard(its, 30).ok(), "без скобок — не карточка");
+    }
+
     static void priorityAndStrategy() {
         // два вида предметов: первым соединяется тот, что выше в списке
         MergeSim sim = new MergeSim(7, 7);

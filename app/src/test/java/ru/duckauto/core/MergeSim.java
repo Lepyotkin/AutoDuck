@@ -35,6 +35,8 @@ public class MergeSim extends SimDevice {
     public String rewardLabel;             // надпись на кнопке (для проверки «это покупка»)
     public int rewardTaps;                 // сколько раз нажали на кнопку/крестик награды
     public boolean rewardCover = true;     // окно награды закрывает поле (иначе поле видно, как при «мелкой» награде)
+    public final Map<Integer, String> cardText = new HashMap<>();   // тип → надпись карточки внизу после нажатия на предмет
+    public int selIdx = -1;                                        // выбранная нажатием ячейка
     public int openType = -1, opened;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
     public final List<Integer> mergedTypes = new ArrayList<>();
@@ -138,6 +140,7 @@ public class MergeSim extends SimDevice {
         boolean hit = (reward == 1 && x >= 0.22 * w && x <= 0.78 * w && y >= 0.79 * h && y <= 0.85 * h)
             || (reward == 2 && Math.abs(x - 0.88 * w) <= 0.04 * w && Math.abs(y - 0.20 * h) <= 0.04 * w);
         int ci = cellAt(x, y);
+        if (ci >= 0 && board[ci] > 0 && !cardText.isEmpty() && reward == 0 && !overlay) selIdx = ci;
         if (openType > 0 && ci >= 0 && board[ci] == openType && reward == 0) { board[ci] = 0; opened++; events.add("opened"); }
         if (hit) {
             rewardTaps++;
@@ -148,6 +151,11 @@ public class MergeSim extends SimDevice {
 
     @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
         List<Item> out = super.scan(re, maxLen, zone, gameOnly);
+        if (selIdx >= 0 && cardText.containsKey(board[selIdx])) {
+            String t = cardText.get(board[selIdx]);
+            Item it = new Item(t, 0.3 * w, 0.8 * h);
+            if (re.matcher(t).find() && t.length() <= maxLen && (zone == null || zone.contains(it.cx, it.cy))) out.add(it);
+        }
         if (reward == 1 && rewardLabel != null && rewardLabel.length() <= maxLen && re.matcher(rewardLabel).find()) {
             Item it = new Item(rewardLabel, 0.5 * w, 0.82 * h);
             if (zone == null || zone.contains(it.cx, it.cy)) out.add(it);
@@ -183,7 +191,7 @@ public class MergeSim extends SimDevice {
                 int x0 = (int) Math.round(fx1 * fw + c * cw), x1 = (int) Math.round(fx1 * fw + (c + 1) * cw);
                 int y0 = (int) Math.round(fy1 * fh + r * ch), y1 = (int) Math.round(fy1 * fh + (r + 1) * ch);
                 boolean flash = now() < animUntil[idx];
-                int tile = ((r + c) & 1) == 0 ? 0x33414D : 0x2E3B46;
+                int tile = idx == selIdx ? 0x7A7A33 : ((r + c) & 1) == 0 ? 0x33414D : 0x2E3B46;
                 for (int y = y0 + 1; y < y1 - 1; y++) {
                     for (int x = x0 + 1; x < x1 - 1; x++) {
                         int col;
