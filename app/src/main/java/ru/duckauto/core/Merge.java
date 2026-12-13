@@ -987,13 +987,14 @@ public final class Merge {
     private int queueLeft = -1, queueMerges;
 
     /** Сколько яиц осталось в очереди: «СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270» → 3270; «СЛЕДУЮЩЕЕ ЯЙЦО» без числа → 0; −1 — надписи не видно. 
-     * Читается при запуске, дальше — только после каждых «mQueueEvery» соединений (чтобы не тормозить мердж); если надписи не было видно — повтор через 15 с;
-     * пока соединений нет (режим «только открывать») — раз в минуту. */
+     * Читается при запуске; дальше остаток считается сам (одно соединение — минус одно яйцо) и сверяется с экраном раз в «mQueueEvery»
+     * соединений; если надписи не было видно — повтор через 15 с; пока соединений нет (режим «только открывать») — раз в минуту. */
     int queueLeft() {
         long now = dev.now();
         boolean due = queueAt == 0 || merges - queueMerges >= Math.max(1, cfg.i("mQueueEvery"))
             || (queueLeft < 0 && now - queueAt >= 15000) || now - queueAt >= 60000;
-        if (!due) return queueLeft;
+        // одно соединение — одно яйцо из очереди: между чтениями считаем сами
+        if (!due) return queueLeft < 0 ? -1 : Math.max(0, queueLeft - (merges - queueMerges));
         queueAt = now;
         queueMerges = merges;
         try {
@@ -1500,6 +1501,15 @@ public final class Merge {
                 int left = lim - merges - pend.size();
                 if (left <= 0 && !pend.isEmpty()) { bot.sleep(40); continue; }
                 while (ps.size() > Math.max(0, left)) ps.remove(ps.size() - 1);
+            }
+            int qlim = cfg.i("mStopQueue");
+            if (qlim > 0) {   // не начинать больше соединений, чем осталось до предела очереди
+                int est = queueLeft();
+                if (est >= 0) {
+                    int left = est - qlim - pend.size();
+                    if (left <= 0 && !pend.isEmpty()) { bot.sleep(40); continue; }
+                    while (ps.size() > Math.max(0, left)) ps.remove(ps.size() - 1);
+                }
             }
             if (ps.isEmpty()) {
                 if (!pend.isEmpty()) {

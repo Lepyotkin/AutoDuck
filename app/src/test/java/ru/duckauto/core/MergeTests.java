@@ -392,12 +392,12 @@ public class MergeTests {
         // очередь больше предела — работаем до конца; когда упала до предела — стоп
         final MergeSim sim = randomBoard(91, 1, 2, 3);
         sim.queueLeft = 3270;
-        sim.at(4000, () -> sim.queueLeft = 3200);
         Cfg c = cfg();
         c.set("mStopQueue", Double.valueOf(3250));
         Bot b = setup(sim, c, 1, 2, 3, 4, 5);
         b.runSync(Bot.MERGE);
-        check(b.lastEnd().contains("в очереди осталось яиц: 3200"), "остановка по очереди: " + b.lastEnd());
+        check(b.lastEnd().contains("в очереди осталось яиц: 3250"), "остановка по очереди: " + b.lastEnd());
+        check(b.stats.merges >= 20 && b.stats.merges <= 20, "одно соединение — минус одно яйцо: соединений " + b.stats.merges);
         check(sim.pairsLeft() > 0, "остановились, не доделав поле");
 
         // предел ниже очереди — не мешает
