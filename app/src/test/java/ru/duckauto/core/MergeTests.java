@@ -244,6 +244,43 @@ public class MergeTests {
         eq(0, s2.opened, "кнопку не нажимали");
     }
 
+    /** Предметы падают в очередь только после нажатия на сундук; режим «только открывать» ничего не соединяет. */
+    static void chestTapAndOpenOnly() {
+        for (int variant = 0; variant < 3; variant++) {
+            final MergeSim sim = randomBoard(75 + variant, 1, 2, 3);
+            sim.put(3, 3, 9);                 // готовый сундук
+            sim.openType = 9;
+            sim.afterOpenType = 8;
+            sim.animNeedsTap = true;
+            Cfg c = cfg();
+            if (variant == 1) c.set("mChestTap", Boolean.FALSE);
+            final Bot b = bot(sim, c);
+            Map<Integer, String> ids = teach(sim, b, c, new HashSet<>(Arrays.asList(8)), 1, 2, 3, 4, 5, 8, 9);
+            List<Merge.MItem> items = Merge.load(c);
+            for (Merge.MItem it : items) if (it.id.equals(ids.get(9))) it.mode = Merge.OPEN;
+            Merge.save(c, items);
+            c.set("mIdleStop", Double.valueOf(1));
+            c.set("guardResume", Boolean.FALSE);
+            sim.at(300000, () -> b.stop("тест"));
+            b.runSync(variant == 2 ? Bot.OPEN : Bot.MERGE);
+            if (variant == 1) {
+                eq(0, sim.opened, "без нажатия на сундук предметы не упали в очередь");
+                continue;
+            }
+            eq(1, sim.opened, "сундук открыт, предметы упали в очередь (вариант " + variant + ")");
+            check(sim.chestTaps >= 2, "нажатий на сундук: " + sim.chestTaps);
+            if (variant == 2) {
+                eq(0, sim.mergedByType.getOrDefault(1, 0) + sim.mergedByType.getOrDefault(2, 0) + sim.mergedByType.getOrDefault(3, 0), "в режиме «только открывать» ничего не соединяли");
+                check(sim.pairsLeft() > 0, "пары на поле остались");
+                eq(1, b.stats.opened, "в отчёте: открыто 1");
+            } else eq(0, sim.pairsLeft(), "обычный мердж соединил всё");
+        }
+        // нечего открывать — запуск отказывает с понятной причиной
+        Cfg c0 = cfg();
+        Bot b0 = bot(randomBoard(79, 1, 2, 3), c0);
+        check(b0.merge.problemOpen() != null, "без предметов «открывать нажатием» режим не запускается");
+    }
+
     /** Названия с карточки: категория из текста перед скобками, уровень из скобок, цепочки по уровням. */
     static void autoNames() {
         MergeSim sim = new MergeSim(7, 7);

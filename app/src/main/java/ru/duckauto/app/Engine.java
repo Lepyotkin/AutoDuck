@@ -58,10 +58,10 @@ final class Engine {
     String problem(String mode) {
         String p = problem();
         if (p != null) return p;
-        if (Bot.MERGE.equals(mode) || Bot.SORT.equals(mode)) {
+        if (Bot.isMergeLike(mode)) {
             if (!Capture.isOn() && android.os.Build.VERSION.SDK_INT < 30)
                 return "Мерджу нужны снимки экрана: на Android ниже 11 включите «Разрешить захват экрана» на главном экране";
-            return bot.merge.problem(Bot.SORT.equals(mode));
+            return Bot.OPEN.equals(mode) ? bot.merge.problemOpen() : bot.merge.problem(Bot.SORT.equals(mode));
         }
         return null;
     }

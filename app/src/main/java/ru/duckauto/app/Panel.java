@@ -22,8 +22,8 @@ import ru.duckauto.core.Cfg;
  * Окно типа «overlay службы спецвозможностей» — отдельное разрешение «поверх других окон» не нужно.
  */
 final class Panel {
-    private static final String[] MODES = {Bot.FEED, Bot.ADS, Bot.MERGE, Bot.SORT};
-    private static final String[] MODE_ICONS = {"🍽", "📺", "🧩", "🧹"};
+    private static final String[] MODES = {Bot.FEED, Bot.ADS, Bot.MERGE, Bot.OPEN, Bot.SORT};
+    private static final String[] MODE_ICONS = {"🍽", "📺", "🧩", "🎁", "🧹"};
 
     private final DuckService svc;
     private final Cfg cfg;
@@ -434,7 +434,7 @@ final class Panel {
         boolean run = bot.isRunning(), pause = bot.isPaused();
         bMode.setText(MODE_ICONS[modeIndex()]);
         bMode.setAlpha(run ? 0.4f : 1f);
-        boolean merge = Bot.MERGE.equals(cfg.s("mode"));
+        boolean merge = Bot.MERGE.equals(cfg.s("mode")) || Bot.OPEN.equals(cfg.s("mode"));
         bSnap.setVisibility(cfg.b("panelSnap") && merge ? View.VISIBLE : View.GONE);
         bName.setVisibility(cfg.b("panelName") && merge ? View.VISIBLE : View.GONE);
         row2.setVisibility(!collapsed && !run && merge && (cfg.b("panelSnap") || cfg.b("panelName")) ? View.VISIBLE : View.GONE);

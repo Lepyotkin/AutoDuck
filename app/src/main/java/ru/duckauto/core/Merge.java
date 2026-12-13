@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import ru.duckauto.core.Types.Item;
+import ru.duckauto.core.Types.Pt;
 import ru.duckauto.core.Types.Size;
 import ru.duckauto.core.Types.Zone;
 
@@ -687,6 +688,13 @@ public final class Merge {
     public String problem() { return problem(false); }
 
     /** sort — для упорядочивания достаточно любых известных предметов, соединяемые не обязательны. */
+    /** Для режима «только открывать»: нужен хотя бы один предмет с режимом «открывать нажатием». */
+    public String problemOpen() {
+        if (cfg.zone("mRegion") == null) return "Не задано поле мерджа. Откройте «Мердж» в приложении и обведите поле";
+        for (MItem it : load(cfg)) if (it.opens() && it.sigs.size() > 0) return null;
+        return "Нет предметов для открывания. Откройте «Мердж» → «Снять поле», добавьте сундук и выберите ему режим «открывать нажатием»";
+    }
+
     public String problem(boolean sort) {
         if (cfg.zone("mRegion") == null) return "Не задано поле мерджа. Откройте «Мердж» в приложении и обведите поле";
         int n = 0;
@@ -1359,7 +1367,7 @@ public final class Merge {
         for (Item x : bt) if (x.cy > b0.cy) b0 = x;   // кнопка внизу окна
         dev.tap((int) Math.round(b0.cx), (int) Math.round(b0.cy), 60);
         bot.say("📦 Сундук открывается…");
-        waitFieldBack(Math.max(4000, cfg.l("mOpenWait")));
+        waitFieldBack(Math.max(4000, cfg.l("mOpenWait")), cfg.b("mChestTap"));
         return true;
     }
 
@@ -1369,22 +1377,76 @@ public final class Merge {
         catch (RuntimeException e) { return Pattern.compile(def, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
     }
 
-    /** Ждёт, пока после анимации поле снова распознаётся (два кадра подряд), но не дольше maxMs. */
-    private void waitFieldBack(long maxMs) {
-        long t0 = dev.now();
-        int good = 0;
+    /**
+     * Ждёт, пока после анимации поле снова распознаётся (три кадра подряд), но не дольше maxMs.
+     * tapChest: во время анимации открытия нажимает на сундук посреди экрана — тогда предметы падают в очередь.
+     * Первые три нажатия делаются в любом случае (под затемнением поле может «узнаваться»), дальше — пока поле не вернулось.
+     */
+    private void waitFieldBack(long maxMs, boolean tapChest) {
+        long t0 = dev.now(), lastTap = 0;
+        int good = 0, taps = 0;
         bot.sleep(1500);   // анимация только началась
+        Pt chest = tapChest ? cfg.pt("mChestPt") : null;
+        Size sz = chest == null ? null : dev.size();
         while (bot.isRunning() && dev.now() - t0 < maxMs) {
+            if (chest != null && (taps < 3 || good == 0) && dev.now() - lastTap >= 1100) {
+                lastTap = dev.now();
+                taps++;
+                dev.tap((int) Math.round(chest.x * sz.w), (int) Math.round(chest.y * sz.h), 60);
+                good = 0;
+                bot.sleep(400);
+                continue;
+            }
             Frame g = grab();
             List<Cell> cs = g == null ? null : cells();
             if (g != null && cs != null) {
                 Scan sc = scan(g, cs, null, items);
                 int free = sc.total - sc.masked;
-                if (free > 0 && sc.known() >= free * 0.5) { if (++good >= 2) return; } else good = 0;
+                if (free > 0 && sc.known() >= free * 0.5) { if (++good >= 2) { if (taps > 0) dev.log("merge", "сундук: нажатий " + taps); return; } } else good = 0;
             }
             bot.sleep(500);
         }
         dev.log("merge", "после открытия поле не вернулось за " + maxMs + " мс");
+    }
+
+    /** Режим «только открывать»: ничего не соединяет, нажимает на готовые предметы с режимом «открывать нажатием» (сундук после таймера). */
+    public void openBody() {
+        reset();
+        items = load(cfg);
+        cats = loadCats(cfg);
+        String p = problemOpen();
+        if (p != null) { bot.stop(p); bot.toast(p); return; }
+        int grabFail = 0, idleN = 0;
+        long idleSince = 0;
+        bot.say("🎁 Открываю готовые предметы…" + bot.stopSummary());
+        bot.sleep(300);
+        while (bot.isRunning()) {
+            if (!bot.waitIfPaused()) break;
+            if (bot.guardCheck(1500)) continue;
+            String why = stopWhy(null);
+            if (why != null) { bot.autoStop(why); break; }
+            Frame f = grab();
+            if (f == null) {
+                if (++grabFail >= 3) { grabFail = 0; bot.autoPause("app", "нет снимков экрана — нужен захват экрана"); }
+                bot.sleep(600);
+                continue;
+            }
+            grabFail = 0;
+            List<Cell> cells = cells();
+            Scan sc = scan(f, cells, null, items);
+            if (watchField(f, sc, true)) continue;
+            why = stopWhy(sc);
+            if (why != null) { bot.autoStop(why); break; }
+            if (openReady(sc)) { idleN = 0; idleSince = 0; continue; }
+            if (idleSince == 0) idleSince = dev.now();
+            double stopMin = cfg.d("mIdleStop");
+            if (stopMin > 0 && dev.now() - idleSince >= stopMin * 60000) {
+                bot.autoStop("нечего открывать уже " + Bot.trim(stopMin) + " мин.");
+                break;
+            }
+            say("🎁 Жду готовые предметы… (открыто: " + bot.stats.opened + ")" + bot.stopSummary(), false);
+            bot.sleepChecked(Math.min(cfg.l("mIdle") * (1 + Math.min(idleN++, 4)), 5000));
+        }
     }
 
     /** Основной цикл режима «Мердж». */

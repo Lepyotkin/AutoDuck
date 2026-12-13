@@ -191,6 +191,9 @@ public final class MergeActivity extends Activity {
         c5.addView(Ui.button(this, "🧩  Запустить мердж", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.MERGE); }
         }));
+        c5.addView(Ui.button(this, "🎁  Только открывать (без соединений)", Ui.GREEN, new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(Bot.OPEN); }
+        }));
         c5.addView(Ui.button(this, "🧹  Упорядочить поле", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.SORT); }
         }));

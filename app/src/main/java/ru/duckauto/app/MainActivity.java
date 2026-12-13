@@ -129,6 +129,9 @@ public final class MainActivity extends Activity {
         c3.addView(Ui.button(this, "🧩  Мердж", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.MERGE); }
         }));
+        c3.addView(Ui.button(this, "🎁  Только открывать (без соединений)", Ui.GREEN, new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(Bot.OPEN); }
+        }));
         c3.addView(Ui.button(this, "🧹  Упорядочить поле мерджа", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.SORT); }
         }));
@@ -242,7 +245,7 @@ public final class MainActivity extends Activity {
         }
         String p = e.problem(mode);
         if (p != null) {
-            if (Bot.MERGE.equals(mode) || Bot.SORT.equals(mode)) {
+            if (Bot.isMergeLike(mode)) {
                 final String msg = p;
                 new AlertDialog.Builder(this).setTitle("Нужна настройка").setMessage(msg)
                     .setPositiveButton("Настроить мердж", new DialogInterface.OnClickListener() {
@@ -256,7 +259,8 @@ public final class MainActivity extends Activity {
         String pkg = cfg.s("gamePkg");
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
         String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»."
-            : Bot.MERGE.equals(mode) || Bot.SORT.equals(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
+            
+            : Bot.isMergeLike(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
             : "Откройте экран кормления уток — бот начнёт через пару секунд.";
         Toast.makeText(this, hint, Toast.LENGTH_LONG).show();
         if (launch != null) {

@@ -42,6 +42,8 @@ public class MergeSim extends SimDevice {
     public int afterOpenType = 0;          // что остаётся в ячейке после открытия (сундук с таймером)
     public boolean sheetReady = true;      // в окне сундука есть «МОЖНО ОТКРЫТЬ!» и кнопка
     public long openAnimMs = 4000;
+    public boolean animNeedsTap;           // анимация открытия кончается только после нажатия на сундук посреди экрана
+    public int chestTaps;
     private boolean sheet, openAnim;
     private int sheetIdx = -1;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
@@ -153,7 +155,12 @@ public class MergeSim extends SimDevice {
             openAnim = true;
             events.add("open-anim");
             final int idx = sheetIdx;
-            at(openAnimMs, () -> { openAnim = false; board[idx] = afterOpenType; opened++; events.add("opened"); });
+            if (!animNeedsTap) at(openAnimMs, () -> { openAnim = false; board[idx] = afterOpenType; opened++; events.add("opened"); });
+        } else if (openAnim && animNeedsTap) {
+            if (Math.abs(x - 0.5 * w) <= 0.2 * w && Math.abs(y - 0.78 * h) <= 0.08 * h) {
+                chestTaps++;
+                if (chestTaps >= 2) { openAnim = false; board[sheetIdx] = afterOpenType; opened++; events.add("opened"); }
+            }
         }
         if (hit) {
             rewardTaps++;

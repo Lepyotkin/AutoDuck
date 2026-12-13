@@ -160,6 +160,8 @@ public final class SettingsActivity extends Activity {
         num("mCellTol", "Насколько должна измениться ячейка", "Чтобы считать соединение прошедшим", 2, 60, "", false, 1, null);
         num("mInset", "Отступ внутри ячейки", "Часть ячейки по краям, которую бот не смотрит (рамка, плитка)", 0, 0.4, "%", false, 100, null);
         opt("mStrategy", "Порядок выбора пар", "Что соединять раньше внутри одной цепочки", new String[]{"list", "high", "low"}, new String[]{"по списку (внутри категории)", "старшие уровни первыми", "младшие уровни первыми"});
+        tog("mChestTap", "Нажимать на сундук после открытия", "После «ОТКРЫТЬ СУНДУК» бот жмёт на сундук посреди экрана, пока предметы не упадут в очередь");
+        go("Где сундук при открытии", "Сейчас: " + pointText("mChestPt") + ". Куда нажимать, пока сундук открывается", new Runnable() { @Override public void run() { pickPoint("mChestPt", "Коснитесь сундука посреди экрана, пока он открывается (после «ОТКРЫТЬ СУНДУК»)."); } });
         num("mIdle", "Пауза, если соединять нечего", null, 200, 10000, "мс", true, 1, null);
         num("mIdleStop", "Остановиться, если соединять нечего", null, 0, 600, "мин", false, 1, "ждать");
         num("mStopQueue", "Остановиться, когда в очереди яиц осталось не больше", "Число из надписи «Следующее яйцо и ещё N». Проверяется раз в пару секунд", 0, 1000000, "шт.", true, 1, "не останавливать");
@@ -182,8 +184,8 @@ public final class SettingsActivity extends Activity {
         num("panelAlpha", "Прозрачность панели", "100% — непрозрачная", 0.3, 1, "%", false, 100, null);
 
         head("Данные");
-        go("Экспорт настроек", "Отправить или скопировать в буфер", new Runnable() { @Override public void run() { exportCfg(); } });
-        go("Импорт настроек", "Из этого приложения или из резервной копии скрипта Duck Auto для AutoX.js", new Runnable() { @Override public void run() { importCfg(); } });
+        go("Экспорт настроек", "Всё одним файлом: настройки, предметы мерджа и их картинки. Сохраните куда удобно (память, Google Drive…)", new Runnable() { @Override public void run() { exportCfg(); } });
+        go("Импорт настроек", "Выберите файл, сохранённый «Экспортом» (или резервную копию скрипта Duck Auto для AutoX.js)", new Runnable() { @Override public void run() { importCfg(); } });
         go("Загрузить эталонные настройки", "Проверенный набор значений, вшитый в приложение. Выбранная игра, счётчики и предметы мерджа не меняются", new Runnable() { @Override public void run() { loadEtalon(); } });
         go("Сбросить все настройки", "Выбранная игра и счётчики сохранятся", new Runnable() { @Override public void run() { resetAll(); } });
         applyFilter();
@@ -498,43 +500,96 @@ public final class SettingsActivity extends Activity {
     }
 
     // ---------- данные ----------
+    private static final int REQ_EXPORT = 7101, REQ_IMPORT = 7102;
+
+    /** Экспорт одним файлом: настройки, предметы мерджа и их миниатюры (внутри файла). Куда сохранить — выбираете в системном окне. */
     private void exportCfg() {
-        String json = cfg.exportJson();
-        ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Duck Auto", json));
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, json).putExtra(Intent.EXTRA_SUBJECT, "Настройки Duck Auto");
-        startActivity(Intent.createChooser(send, "Сохранить настройки"));
-        Toast.makeText(this, "Настройки скопированы в буфер", Toast.LENGTH_SHORT).show();
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+            .putExtra(Intent.EXTRA_TITLE, "DuckAuto-settings.json");
+        try { startActivityForResult(i, REQ_EXPORT); }
+        catch (RuntimeException e) { Ui.info(this, "Не получилось", "На телефоне нет окна сохранения файлов: " + e.getMessage()); }
     }
 
     private void importCfg() {
-        final EditText e = new EditText(this);
-        e.setMinLines(6);
-        e.setGravity(Gravity.TOP);
-        e.setHint("Вставьте сюда текст настроек");
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try { startActivityForResult(i, REQ_IMPORT); }
+        catch (RuntimeException e) { Ui.info(this, "Не получилось", "На телефоне нет окна выбора файлов: " + e.getMessage()); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
         try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
-                CharSequence t = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
-                if (t != null && t.toString().trim().startsWith("{")) e.setText(t);
+            if (req == REQ_EXPORT) writeExport(data.getData());
+            else if (req == REQ_IMPORT) readImport(data.getData());
+        } catch (Exception ex) {
+            Ui.info(this, req == REQ_EXPORT ? "Не получилось сохранить" : "Не получилось загрузить", String.valueOf(ex.getMessage() != null ? ex.getMessage() : ex));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void writeExport(android.net.Uri uri) throws java.io.IOException {
+        java.util.Map<String, Object> top = new java.util.LinkedHashMap<>();
+        top.put("app", "DuckAuto");
+        top.put("version", Double.valueOf(1));
+        top.put("cfg", ru.duckauto.core.Json.parseObject(cfg.exportJson()));
+        java.util.Map<String, Object> thumbs = new java.util.LinkedHashMap<>();
+        java.io.File[] fs = MergeActivity.thumbDir(this).listFiles();
+        if (fs != null) {
+            for (java.io.File f : fs) {
+                if (!f.getName().endsWith(".png") || f.length() > 2_000_000) continue;
+                java.io.FileInputStream in = new java.io.FileInputStream(f);
+                try {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                    thumbs.put(f.getName(), android.util.Base64.encodeToString(bo.toByteArray(), android.util.Base64.NO_WRAP));
+                } finally { in.close(); }
             }
-        } catch (RuntimeException ex) { /* буфер недоступен */ }
-        new AlertDialog.Builder(this)
-            .setTitle("Импорт настроек")
-            .setMessage("Подойдёт текст из «Экспорт настроек» или резервная копия скрипта Duck Auto для AutoX.js.")
-            .setView(e)
-            .setPositiveButton("Импортировать", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) {
-                    try {
-                        int n = cfg.importJson(e.getText().toString());
-                        Toast.makeText(SettingsActivity.this, n > 0 ? "Применено настроек: " + n : "Подходящих настроек не нашлось", Toast.LENGTH_LONG).show();
-                        render();
-                    } catch (RuntimeException ex) {
-                        Ui.info(SettingsActivity.this, "Не получилось", "Текст не похож на настройки: " + ex.getMessage());
-                    }
+        }
+        top.put("thumbs", thumbs);
+        java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt");
+        if (out == null) throw new java.io.IOException("файл недоступен для записи");
+        try { out.write(ru.duckauto.core.Json.pretty(top).getBytes("UTF-8")); } finally { out.close(); }
+        Toast.makeText(this, "Сохранено в файл: настройки, предметы мерджа и " + thumbs.size() + " миниатюр", Toast.LENGTH_LONG).show();
+    }
+
+    /** Подходит файл этого приложения, а также резервная копия скрипта Duck Auto для AutoX.js (там миниатюр нет). */
+    @SuppressWarnings("unchecked")
+    private void readImport(android.net.Uri uri) throws java.io.IOException {
+        java.io.InputStream in = getContentResolver().openInputStream(uri);
+        if (in == null) throw new java.io.IOException("файл недоступен для чтения");
+        String text;
+        try {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() > 40_000_000) throw new java.io.IOException("файл слишком большой");
+            }
+            text = bo.toString("UTF-8");
+        } finally { in.close(); }
+        if (!text.trim().startsWith("{")) throw new java.io.IOException("это не файл настроек Duck Auto");
+        int n = cfg.importJson(text);
+        int th = 0;
+        try {
+            Object t = ru.duckauto.core.Json.parseObject(text).get("thumbs");
+            if (t instanceof java.util.Map) {
+                java.io.File dir = MergeActivity.thumbDir(this);
+                for (java.util.Map.Entry<String, Object> e : ((java.util.Map<String, Object>) t).entrySet()) {
+                    String name = e.getKey();
+                    if (!name.matches("[A-Za-z0-9_.\\-]+\\.png") || !(e.getValue() instanceof String)) continue;
+                    byte[] png = android.util.Base64.decode((String) e.getValue(), android.util.Base64.DEFAULT);
+                    java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(dir, name));
+                    try { o.write(png); } finally { o.close(); }
+                    th++;
                 }
-            })
-            .setNegativeButton("Отмена", null)
-            .show();
+            }
+        } catch (RuntimeException ex) { /* миниатюры не критичны */ }
+        Toast.makeText(this, n > 0 ? "Применено настроек: " + n + (th > 0 ? ", миниатюр: " + th : "") : "Подходящих настроек не нашлось", Toast.LENGTH_LONG).show();
+        render();
     }
 
     private void loadEtalon() {

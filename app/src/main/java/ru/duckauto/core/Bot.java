@@ -11,7 +11,10 @@ public final class Bot {
     /** Пакет самого приложения: панель управления не считается «уходом из игры». */
     public static String OWN = "ru.duckauto";
 
-    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort";
+    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort", OPEN = "open";
+
+    /** Режимы, которые работают с полем мерджа. */
+    public static boolean isMergeLike(String m) { return MERGE.equals(m) || SORT.equals(m) || OPEN.equals(m); }
 
     /** Счётчики за запуск. Пишет только рабочий поток. */
     public static final class Stats {
@@ -90,6 +93,7 @@ public final class Bot {
         if (ADS.equals(m)) return "Реклама";
         if (MERGE.equals(m)) return "Мердж";
         if (SORT.equals(m)) return "Упорядочивание поля";
+        if (OPEN.equals(m)) return "Открывание предметов";
         return "Кормление";
     }
 
@@ -121,7 +125,7 @@ public final class Bot {
     }
 
     private void prepare(String m) {
-        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m)) m = FEED;
+        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m) && !OPEN.equals(m)) m = FEED;
         mode = m;
         stats = new Stats();
         stats.start = dev.now();
@@ -144,6 +148,8 @@ public final class Bot {
                 runGuarded("feed", new Runnable() { @Override public void run() { feed.body(); } });
             } else if (MERGE.equals(m)) {
                 runGuarded("merge", new Runnable() { @Override public void run() { merge.body(); } });
+            } else if (OPEN.equals(m)) {
+                runGuarded("open", new Runnable() { @Override public void run() { merge.openBody(); } });
             } else if (SORT.equals(m)) {
                 runGuarded("sort", new Runnable() { @Override public void run() { merge.sortBody(); } });
             } else if (ADS.equals(m)) {
