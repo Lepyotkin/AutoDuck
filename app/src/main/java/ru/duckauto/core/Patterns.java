@@ -15,7 +15,7 @@ public final class Patterns {
     public static final Pattern LEVEL = Pattern.compile("LVL\\s*(\\d+)\\s*(XL)?");
     public static final Pattern RARITY = Pattern.compile("\\b(UNCOMMON|COMMON|RARE|EPIC|LEGENDARY|MYTHIC)\\b");
     // «#UCK» не признак окна: оно есть и в «BORN TO #UCK» у утки, готовой к разведению
-    public static final Pattern POPUP = Pattern.compile("DUCK\\s*READY|АНОНИМНЫЕ СВЯЗИ|ПОДЕЛИСЬ ССЫЛКОЙ");
+    public static final Pattern POPUP = Pattern.compile("DUCK\\s*READY|READY TO #UCK|АНОНИМНЫЕ СВЯЗИ|ПОДЕЛИСЬ ССЫЛКОЙ");
     public static final Pattern BREED = Pattern.compile("ГОТОВА К РАЗВЕДЕНИ|НАЧАТЬ РАЗВЕДЕНИЕ|BORN TO #UCK");
     public static final Pattern BUSY = Pattern.compile("ЗАНЯТА С ДРУГОЙ|НЕ БЕСПОКОИТЬ");
     public static final Pattern SALE = Pattern.compile("НА ПРОДАЖЕ|В ОЧЕРЕДИ НА РЫНКЕ|ПЕРЕЙТИ НА РЫНОК|ПРОДА[ЕЁ]ТСЯ");
@@ -81,13 +81,13 @@ public final class Patterns {
         "занята с другой", "не беспокоить", "продаж", "очереди на рынке", "перейти на рынок",
         "новая утка", "купи слот", "свободного слота", "новый слот", "жми и корми", "dmd corn",
         "готова к разведени", "начать разведение", "born to #uck",
-        "duck ready", "анонимные связи", "поделись ссылкой"}, winWords()));
+        "duck ready", "ready to #uck", "анонимные связи", "поделись ссылкой"}, winWords()));
 
     /** Фоновое наблюдение во время кликов: окна, «Duck ready», «готова к разведению». */
     public static final Pattern KW_WATCH = kw(concat(new String[]{
-        "duck ready", "анонимные связи", "поделись ссылкой",
+        "duck ready", "ready to #uck", "анонимные связи", "поделись ссылкой",
         "готова к разведени", "начать разведение", "born to #uck"}, winWords()));
 
-    public static final Pattern KW_POPUP = kw("duck ready", "анонимные связи", "поделись ссылкой");
+    public static final Pattern KW_POPUP = kw("duck ready", "ready to #uck", "анонимные связи", "поделись ссылкой");
     public static final Pattern KW_CLAIM = kw("забрать");
 }

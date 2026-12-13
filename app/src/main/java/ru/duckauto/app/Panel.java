@@ -33,7 +33,7 @@ final class Panel {
     private final float density;
 
     private LinearLayout root, row;
-    private TextView status, handle, bMode, bSnap, bPlay, bStop, bMenu, bMin, bClose, arrow;
+    private TextView status, handle, bMode, bSnap, bName, bPlay, bStop, bMenu, bMin, bClose, arrow;
     private WindowManager.LayoutParams lp;
     private volatile int[] rect;
     private boolean added, collapsed, visible = true, closed, fitAfterLayout;
@@ -114,7 +114,10 @@ final class Panel {
             }
         });
         bSnap = button("📷", 0xFF3A3947, new View.OnClickListener() {
-            @Override public void onClick(View v) { snapField(); }
+            @Override public void onClick(View v) { snapField(false); }
+        });
+        bName = button("🏷", 0xFF3A3947, new View.OnClickListener() {
+            @Override public void onClick(View v) { snapField(true); }
         });
         bPlay = button("▶", 0xFF2E7D32, new View.OnClickListener() {
             @Override public void onClick(View v) { onPlay(); }
@@ -139,6 +142,7 @@ final class Panel {
         row.addView(handle);
         row.addView(bMode);
         row.addView(bSnap);
+        row.addView(bName);
         row.addView(bPlay);
         row.addView(bStop);
         row.addView(bMenu);
@@ -357,8 +361,8 @@ final class Panel {
         return 0;
     }
 
-    /** 📷: снять предметы с поля (как «Снять поле» в приложении) и открыть список найденного. Сама панель на время снимка прячется. */
-    private void snapField() {
+    /** 📷: снять предметы (🏷 — то же, но с автоназванием по карточкам) с поля (как «Снять поле» в приложении) и открыть список найденного. Сама панель на время снимка прячется. */
+    private void snapField(final boolean name) {
         final Engine e = Engine.get();
         if (e == null) return;
         if (bot.isRunning()) { bot.dev.toast("Сначала остановите ■, потом снимайте поле"); return; }
@@ -371,6 +375,11 @@ final class Panel {
                     ru.duckauto.core.Frame f = e.dev.frame();
                     if (f == null) {
                         bot.dev.toast("Снимок экрана недоступен. Включите «Разрешить захват экрана» на главном экране");
+                        return;
+                    }
+                    if (name) {
+                        MergeActivity.autoNameRun(e, f);
+                        if (e.cands != null && !e.cands.isEmpty()) e.openMerge();
                         return;
                     }
                     java.util.List<MergeActivity.Cand> out = MergeActivity.candsFrom(e, f);
@@ -419,6 +428,8 @@ final class Panel {
         bMode.setAlpha(run ? 0.4f : 1f);
         bSnap.setVisibility(cfg.b("panelSnap") && Bot.MERGE.equals(cfg.s("mode")) ? View.VISIBLE : View.GONE);
         bSnap.setAlpha(run ? 0.4f : 1f);
+        bName.setVisibility(cfg.b("panelName") && Bot.MERGE.equals(cfg.s("mode")) ? View.VISIBLE : View.GONE);
+        bName.setAlpha(run ? 0.4f : 1f);
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");
         bPlay.setBackground(round(!run || pause ? 0xFF2E7D32 : 0xFFF9A825, dp(10)));
         bStop.setVisibility(run ? View.VISIBLE : View.GONE);

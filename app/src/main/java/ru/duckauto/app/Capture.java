@@ -74,22 +74,35 @@ final class Capture {
         if (was) Logger.log("capture", "захват экрана выключен");
     }
 
-    /** Забирает новый кадр, если он есть. true — есть какой-то кадр (новый или прежний). Вызывать под замком класса. */
-    private static boolean acquire() {
+    /** Забирает самый свежий из готовых кадров; true — кадр получен. Вызывать под замком класса. */
+    private static boolean pull() {
         Image img = reader.acquireLatestImage();
-        if (img != null) {
-            try {
-                Image.Plane p = img.getPlanes()[0];
-                ByteBuffer b = p.getBuffer();
-                int need = b.remaining();
-                if (frame == null || frame.length != need) frame = new byte[need];
-                b.get(frame, 0, need);
-                stride = p.getRowStride();
-                pix = p.getPixelStride();
-                fw = img.getWidth();
-                fh = img.getHeight();
-                seq++;
-            } finally { img.close(); }
+        if (img == null) return false;
+        try {
+            Image.Plane p = img.getPlanes()[0];
+            ByteBuffer b = p.getBuffer();
+            int need = b.remaining();
+            if (frame == null || frame.length != need) frame = new byte[need];
+            b.get(frame, 0, need);
+            stride = p.getRowStride();
+            pix = p.getPixelStride();
+            fw = img.getWidth();
+            fh = img.getHeight();
+            seq++;
+        } finally { img.close(); }
+        return true;
+    }
+
+    /**
+     * Забирает новый кадр, если он есть. true — есть какой-то кадр (новый или прежний). Вызывать под замком класса.
+     * Очередь ImageReader, пока её давно не читали, заполняется и держит УСТАРЕВШИЕ кадры (первое чтение после
+     * паузы отдаёт картинку минутной давности). Поэтому читаем несколько раз подряд с короткой паузой, пока идут новые.
+     */
+    private static boolean acquire() {
+        pull();
+        for (int i = 0; i < 6; i++) {
+            try { Thread.sleep(45); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            if (!pull()) break;
         }
         // Экран не менялся — новых кадров нет, и последний кадр остаётся верным
         return frame != null;

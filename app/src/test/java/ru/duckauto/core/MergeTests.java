@@ -351,6 +351,36 @@ public class MergeTests {
         check(!Merge.parseCard(its, 30).ok(), "без скобок — не карточка");
     }
 
+    static void stopByQueue() {
+        // очередь больше предела — работаем до конца; когда упала до предела — стоп
+        final MergeSim sim = randomBoard(91, 1, 2, 3);
+        sim.queueLeft = 3270;
+        sim.at(4000, () -> sim.queueLeft = 3200);
+        Cfg c = cfg();
+        c.set("mStopQueue", Double.valueOf(3250));
+        Bot b = setup(sim, c, 1, 2, 3, 4, 5);
+        b.runSync(Bot.MERGE);
+        check(b.lastEnd().contains("в очереди осталось яиц: 3200"), "остановка по очереди: " + b.lastEnd());
+        check(sim.pairsLeft() > 0, "остановились, не доделав поле");
+
+        // предел ниже очереди — не мешает
+        final MergeSim s2 = randomBoard(92, 1, 2, 3);
+        s2.queueLeft = 3270;
+        Cfg c2 = cfg();
+        c2.set("mStopQueue", Double.valueOf(100));
+        Bot b2 = setup(s2, c2, 1, 2, 3, 4, 5);
+        b2.runSync(Bot.MERGE);
+        eq(0, s2.pairsLeft(), "очередь выше предела — поле доведено до конца");
+
+        // надписи нет (закрыта окном) — не останавливаемся
+        final MergeSim s3 = randomBoard(93, 1, 2, 3);
+        Cfg c3 = cfg();
+        c3.set("mStopQueue", Double.valueOf(100));
+        Bot b3 = setup(s3, c3, 1, 2, 3, 4, 5);
+        b3.runSync(Bot.MERGE);
+        eq(0, s3.pairsLeft(), "без надписи очереди условие не срабатывает");
+    }
+
     static void priorityAndStrategy() {
         // два вида предметов: первым соединяется тот, что выше в списке
         MergeSim sim = new MergeSim(7, 7);

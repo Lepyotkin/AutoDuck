@@ -639,6 +639,8 @@ public final class Merge {
         okEver.clear();
         openSeen.clear();
         openTaps.clear();
+        queueAt = 0;
+        queueLeft = -1;
         merges = 0;
         noBatch = false;
         lastSay = 0;
@@ -972,9 +974,44 @@ public final class Merge {
     }
 
     // ----- условия остановки -----
+    private static final Pattern QUEUE = Pattern.compile("СЛЕДУЮЩЕЕ\\s+ЯЙЦО(?:\\s+И\\s+ЕЩ[ЕЁ]\\s+([\\d\\s\\u00A0.,]*\\d))?", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private long queueAt;
+    private int queueLeft = -1;
+
+    /** Сколько яиц осталось в очереди: «СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270» → 3270; «СЛЕДУЮЩЕЕ ЯЙЦО» без числа → 0; −1 — надписи не видно. Раз в 2,5 с. */
+    int queueLeft() {
+        long now = dev.now();
+        if (now - queueAt < 2500) return queueLeft;
+        queueAt = now;
+        try {
+            Size sz = dev.size();
+            List<Item> its = dev.scan(QUEUE, 60, new Zone(0, sz.h * 0.66, sz.w, sz.h * 0.93), cfg.b("readGameOnly"));
+            if (its != null) {
+                for (Item it : its) {
+                    java.util.regex.Matcher m = QUEUE.matcher(it.t);
+                    if (!m.find()) continue;
+                    if (m.group(1) == null) { queueLeft = 0; return queueLeft; }
+                    String d = m.group(1).replaceAll("\\D", "");
+                    if (d.length() > 0 && d.length() < 10) { queueLeft = Integer.parseInt(d); return queueLeft; }
+                }
+            }
+        } catch (Types.Stopped e) {
+            throw e;
+        } catch (RuntimeException e) {
+            dev.log("merge", "очередь яиц: " + e);
+        }
+        queueLeft = -1;
+        return queueLeft;
+    }
+
     private String stopWhy(Scan sc) {
         int lim = cfg.i("mStopMerges");
         if (lim > 0 && merges >= lim) return "выполнено " + merges + " соединений";
+        int ql = cfg.i("mStopQueue");
+        if (sc != null && ql > 0) {
+            int left = queueLeft();
+            if (left >= 0 && left <= ql) return "в очереди осталось яиц: " + left + " (предел " + ql + ")";
+        }
         String t = bot.stopReason();
         if (t != null) return t;
         if (sc != null) {

@@ -78,6 +78,7 @@ final class AndroidDevice implements Device {
         List<Item> out = new ArrayList<>();
         int nodes;
         final Rect r = new Rect();
+        boolean front;   // только то, что реально видно на экране
     }
 
     private List<AccessibilityNodeInfo> roots(boolean gameOnly) {
@@ -117,6 +118,7 @@ final class AndroidDevice implements Device {
         s.re = re;
         s.maxLen = maxLen;
         s.zone = zone;
+        s.front = cfg.b("readFront");
         for (AccessibilityNodeInfo root : roots(gameOnly)) walk(root, 0, s);
         return s.out;
     }
@@ -127,6 +129,7 @@ final class AndroidDevice implements Device {
 
     private void walk(AccessibilityNodeInfo n, int depth, Scan s) {
         if (n == null || s.nodes++ > MAX_NODES || depth > MAX_DEPTH) return;
+        if (s.front && depth > 0 && !n.isVisibleToUser()) return;   // скрыто или перекрыто — вместе со всем поддеревом
         n.getBoundsInScreen(s.r);
         boolean has = !s.r.isEmpty();
         int count = n.getChildCount();

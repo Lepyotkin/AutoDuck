@@ -431,8 +431,10 @@ public final class MergeActivity extends Activity {
     }
 
     // ---------- миниатюры ----------
-    private File thumbDir() {
-        File d = new File(getFilesDir(), "mthumb");
+    private File thumbDir() { return thumbDir(this); }
+
+    static File thumbDir(android.content.Context c) {
+        File d = new File(c.getFilesDir(), "mthumb");
         if (!d.exists()) d.mkdirs();
         return d;
     }
@@ -440,7 +442,9 @@ public final class MergeActivity extends Activity {
     private File thumbFile(String id) { return new File(thumbDir(), id + ".png"); }
 
     /** Картинка каждого вида (образца) хранится по отпечатку образца: так у предмета может быть сколько угодно видов. */
-    private File sampleFile(int[] sig) { return new File(thumbDir(), "s" + Integer.toHexString(Arrays.hashCode(sig)) + ".png"); }
+    private File sampleFile(int[] sig) { return sampleFile(this, sig); }
+
+    static File sampleFile(android.content.Context c, int[] sig) { return new File(thumbDir(c), "s" + Integer.toHexString(Arrays.hashCode(sig)) + ".png"); }
 
     private Bitmap decode(File f) {
         try {
@@ -455,7 +459,7 @@ public final class MergeActivity extends Activity {
         return b != null ? b : decode(thumbFile(it.id));
     }
 
-    private void savePng(File f, Bitmap b) {
+    static void savePng(File f, Bitmap b) {
         if (b == null) return;
         try {
             FileOutputStream o = new FileOutputStream(f);
@@ -596,32 +600,35 @@ public final class MergeActivity extends Activity {
     /** Нажимает по разу на каждый неопознанный вид, читает названия и добавляет предметы с категориями и цепочками по уровням. */
     private void autoName() {
         withFrame("Откройте экран мерджа. Бот нажмёт по разу на ячейку каждого неопознанного вида (кнопок карточки не трогает) и прочитает названия. Пустые клетки, замки и сундуки с таймером лучше добавить заранее. Нажмите «Начать».", "🏷 Начать", new FrameJob() {
-            @Override public void run(Engine e, Frame f) {
-                List<Merge.Cand> found = e.bot.merge.collect(f);
-                if (found.isEmpty()) { e.dev.toast("Новых предметов не найдено — всё на поле уже известно"); return; }
-                e.dev.toast("Читаю названия, видов: " + found.size());
-                List<Merge.Named> named = e.bot.merge.readNames(f, found);
-                int added = 0, variants = 0, unread = 0;
-                List<Cand> rest = new ArrayList<>();
-                java.util.Set<String> before = new java.util.HashSet<>();
-                for (Merge.MItem it : Merge.load(cfg)) before.add(it.id);
-                for (Merge.Named n : named) {
-                    Cand k = toCand(f, n.cand);
-                    if (n.card != null && n.card.ok() && !n.stale) {
-                        Merge.MItem it = Merge.addNamed(cfg, n.card.category, n.card.level, k.sig);
-                        savePng(sampleFile(k.sig), k.thumb);
-                        if (before.add(it.id)) added++; else variants++;
-                    } else { unread++; rest.add(k); }
-                }
-                int links = Merge.linkByLevel(cfg);
-                e.cands = rest;
-                String msg = "Новых предметов: " + added + ", видов к уже добавленным: " + variants + ", связей в цепочках: " + links
-                    + (unread > 0 ? ". Не прочитано: " + unread + " — назовите вручную (пустые клетки тоже здесь)" : "");
-                e.dev.toast(msg);
-                e.report = "🏷 " + msg;
-                Logger.log("merge", msg);
-            }
+            @Override public void run(Engine e, Frame f) { autoNameRun(e, f); }
         });
+    }
+
+    /** Нажимает по разу на каждый неопознанный вид по кадру f, читает названия и добавляет предметы. Общее для приложения и панели. */
+    static void autoNameRun(Engine e, Frame f) {
+        List<Merge.Cand> found = e.bot.merge.collect(f);
+        if (found.isEmpty()) { e.dev.toast("Новых предметов не найдено — всё на поле уже известно"); return; }
+        e.dev.toast("Читаю названия, видов: " + found.size());
+        List<Merge.Named> named = e.bot.merge.readNames(f, found);
+        int added = 0, variants = 0, unread = 0;
+        List<Cand> rest = new ArrayList<>();
+        java.util.Set<String> before = new java.util.HashSet<>();
+        for (Merge.MItem it : Merge.load(e.cfg)) before.add(it.id);
+        for (Merge.Named n : named) {
+            Cand k = toCand(f, n.cand);
+            if (n.card != null && n.card.ok() && !n.stale) {
+                Merge.MItem it = Merge.addNamed(e.cfg, n.card.category, n.card.level, k.sig);
+                savePng(sampleFile(e.svc, k.sig), k.thumb);
+                if (before.add(it.id)) added++; else variants++;
+            } else { unread++; rest.add(k); }
+        }
+        int links = Merge.linkByLevel(e.cfg);
+        e.cands = rest;
+        String msg = "Новых предметов: " + added + ", видов к уже добавленным: " + variants + ", связей в цепочках: " + links
+            + (unread > 0 ? ". Не прочитано: " + unread + " — назовите вручную (пустые клетки тоже здесь)" : "");
+        e.dev.toast(msg);
+        e.report = "🏷 " + msg;
+        Logger.log("merge", msg);
     }
 
     private void snapField() {

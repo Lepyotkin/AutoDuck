@@ -159,6 +159,17 @@ public class CoreTests {
         eq(0, oneDuck(rare3().hidden(), c -> c.set("priceUnknownSkip", true)), "цены нет, «пропускать» → пропуск");
     }
 
+    /** Окно, которое игра сама открывает, когда утка накормлена: «READY TO #UCK / Комиссия». Это окно, а не карточка «BORN TO #UCK». */
+    static void readyToUck() {
+        check(Patterns.POPUP.matcher("READY TO #UCK").find(), "READY TO #UCK — окно");
+        check(Patterns.KW_POPUP.matcher("Ready to #UCK").find(), "быстрый поиск окна находит его");
+        check(Patterns.KW_WATCH.matcher("READY TO #UCK").find(), "наблюдение за окнами во время кликов тоже");
+        check(!Patterns.POPUP.matcher("BORN TO #UCK").find(), "BORN TO #UCK — не окно");
+        Reader.State st = new Reader(new SimDevice(), cfg()).analyze(
+            java.util.Collections.singletonList(new Types.Item("READY TO #UCK", 500, 700)), null);
+        check(st.popup, "разбор: popup");
+    }
+
     static void windows() {
         for (int variant = 0; variant < 3; variant++) {
             SimDevice sim = new SimDevice().add(new Duck("COMMON", 1).price(5).win(variant == 2 ? "stage" : "daily"));
@@ -539,6 +550,7 @@ public class CoreTests {
         run("Проход кормления (все состояния уток)", CoreTests::feedPass);
         run("Одна проверка цены после первых кликов", CoreTests::recheck);
         run("Окна наград и «Duck ready»", CoreTests::windows);
+        run("Окно «READY TO #UCK»", CoreTests::readyToUck);
         run("Конец списка уток", CoreTests::swipeEnd);
         run("Свайп не листает — не кормим", CoreTests::deadSwipe);
         run("Тап справа / по шарику", CoreTests::nextModes);
@@ -573,6 +585,7 @@ public class CoreTests {
         run("Упорядочивание: потерянные жесты", MergeTests::sortLostGestures);
         run("Мердж: окна наград", MergeTests::rewardWindows);
         run("Мердж: сундук с таймером", MergeTests::openTimerChest);
+        run("Мердж: стоп по очереди яиц", MergeTests::stopByQueue);
         run("Мердж: разбор карточки", MergeTests::parseCardTexts);
         run("Мердж: названия с карточек", MergeTests::autoNames);
         run("Мердж: названия — пустые клетки", MergeTests::autoNamesSkipsEmpty);

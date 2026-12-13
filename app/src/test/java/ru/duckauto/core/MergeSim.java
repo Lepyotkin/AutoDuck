@@ -37,6 +37,7 @@ public class MergeSim extends SimDevice {
     public boolean rewardCover = true;     // окно награды закрывает поле (иначе поле видно, как при «мелкой» награде)
     public final Map<Integer, String> cardText = new HashMap<>();   // тип → надпись карточки внизу после нажатия на предмет
     public int selIdx = -1;                                        // выбранная нажатием ячейка
+    public int queueLeft = -1;             // «СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ N»; −1 — надписи нет
     public int openType = -1, opened;
     public int afterOpenType = 0;          // что остаётся в ячейке после открытия (сундук с таймером)
     public boolean sheetReady = true;      // в окне сундука есть «МОЖНО ОТКРЫТЬ!» и кнопка
@@ -163,6 +164,10 @@ public class MergeSim extends SimDevice {
 
     @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
         List<Item> out = super.scan(re, maxLen, zone, gameOnly);
+        if (queueLeft >= 0) {
+            Item q = new Item("СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ " + queueLeft, 0.6 * w, 0.79 * h);
+            if (re.matcher(q.t).find() && q.t.length() <= maxLen && (zone == null || zone.contains(q.cx, q.cy))) out.add(q);
+        }
         if (sheet) {
             Item r1 = new Item(sheetReady ? "МОЖНО ОТКРЫТЬ!" : "ЧЕРЕЗ 03:59:12", 0.5 * w, 0.78 * h);
             if (re.matcher(r1.t).find() && r1.t.length() <= maxLen && (zone == null || zone.contains(r1.cx, r1.cy))) out.add(r1);
