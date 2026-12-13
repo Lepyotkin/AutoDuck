@@ -984,13 +984,18 @@ public final class Merge {
     // ----- условия остановки -----
     private static final Pattern QUEUE = Pattern.compile("СЛЕДУЮЩЕЕ\\s+ЯЙЦО(?:\\s+И\\s+ЕЩ[ЕЁ]\\s+([\\d\\s\\u00A0.,]*\\d))?", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private long queueAt;
-    private int queueLeft = -1;
+    private int queueLeft = -1, queueMerges;
 
-    /** Сколько яиц осталось в очереди: «СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270» → 3270; «СЛЕДУЮЩЕЕ ЯЙЦО» без числа → 0; −1 — надписи не видно. Раз в 2,5 с. */
+    /** Сколько яиц осталось в очереди: «СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ 3270» → 3270; «СЛЕДУЮЩЕЕ ЯЙЦО» без числа → 0; −1 — надписи не видно. 
+     * Читается при запуске, дальше — только после каждых «mQueueEvery» соединений (чтобы не тормозить мердж); если надписи не было видно — повтор через 15 с;
+     * пока соединений нет (режим «только открывать») — раз в минуту. */
     int queueLeft() {
         long now = dev.now();
-        if (now - queueAt < 2500) return queueLeft;
+        boolean due = queueAt == 0 || merges - queueMerges >= Math.max(1, cfg.i("mQueueEvery"))
+            || (queueLeft < 0 && now - queueAt >= 15000) || now - queueAt >= 60000;
+        if (!due) return queueLeft;
         queueAt = now;
+        queueMerges = merges;
         try {
             Size sz = dev.size();
             List<Item> its = dev.scan(QUEUE, 60, new Zone(0, sz.h * 0.66, sz.w, sz.h * 0.93), cfg.b("readGameOnly"));
