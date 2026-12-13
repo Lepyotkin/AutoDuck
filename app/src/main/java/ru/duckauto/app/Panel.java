@@ -32,7 +32,7 @@ final class Panel {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final float density;
 
-    private LinearLayout root, row;
+    private LinearLayout root, row, row2;
     private TextView status, handle, bMode, bSnap, bName, bPlay, bStop, bMenu, bMin, bClose, arrow;
     private WindowManager.LayoutParams lp;
     private volatile int[] rect;
@@ -74,9 +74,9 @@ final class Panel {
         v.setTextSize(15);
         v.setTextColor(Color.WHITE);
         v.setGravity(Gravity.CENTER);
-        v.setMinWidth(dp(42));
-        v.setMinHeight(dp(38));
-        v.setPadding(dp(8), dp(4), dp(8), dp(4));
+        v.setMinWidth(dp(38));
+        v.setMinHeight(dp(36));
+        v.setPadding(dp(6), dp(3), dp(6), dp(3));
         v.setBackground(round(bg, dp(10)));
         v.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -113,10 +113,10 @@ final class Panel {
                 status.setText(Bot.modeName(MODES[i]) + ": нажмите ▶");
             }
         });
-        bSnap = button("📷", 0xFF3A3947, new View.OnClickListener() {
+        bSnap = button("📷 Снять поле", 0xFF3A3947, new View.OnClickListener() {
             @Override public void onClick(View v) { snapField(false); }
         });
-        bName = button("🏷", 0xFF3A3947, new View.OnClickListener() {
+        bName = button("🏷 Названия", 0xFF3A3947, new View.OnClickListener() {
             @Override public void onClick(View v) { snapField(true); }
         });
         bPlay = button("▶", 0xFF2E7D32, new View.OnClickListener() {
@@ -141,14 +141,22 @@ final class Panel {
         bClose.setMinWidth(dp(34));
         row.addView(handle);
         row.addView(bMode);
-        row.addView(bSnap);
-        row.addView(bName);
         row.addView(bPlay);
         row.addView(bStop);
         row.addView(bMenu);
         row.addView(bMin);
         row.addView(bClose);
         root.addView(row);
+
+        // второй ряд — только в режиме «Мердж» и пока бот стоит: съём поля и автоназвание предметов
+        row2 = new LinearLayout(svc);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        bSnap.setTextSize(13);
+        bName.setTextSize(13);
+        row2.addView(bSnap);
+        row2.addView(bName);
+        root.addView(row2);
 
         status = new TextView(svc);
         status.setTextSize(11.5f);
@@ -426,10 +434,10 @@ final class Panel {
         boolean run = bot.isRunning(), pause = bot.isPaused();
         bMode.setText(MODE_ICONS[modeIndex()]);
         bMode.setAlpha(run ? 0.4f : 1f);
-        bSnap.setVisibility(cfg.b("panelSnap") && Bot.MERGE.equals(cfg.s("mode")) ? View.VISIBLE : View.GONE);
-        bSnap.setAlpha(run ? 0.4f : 1f);
-        bName.setVisibility(cfg.b("panelName") && Bot.MERGE.equals(cfg.s("mode")) ? View.VISIBLE : View.GONE);
-        bName.setAlpha(run ? 0.4f : 1f);
+        boolean merge = Bot.MERGE.equals(cfg.s("mode"));
+        bSnap.setVisibility(cfg.b("panelSnap") && merge ? View.VISIBLE : View.GONE);
+        bName.setVisibility(cfg.b("panelName") && merge ? View.VISIBLE : View.GONE);
+        row2.setVisibility(!collapsed && !run && merge && (cfg.b("panelSnap") || cfg.b("panelName")) ? View.VISIBLE : View.GONE);
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");
         bPlay.setBackground(round(!run || pause ? 0xFF2E7D32 : 0xFFF9A825, dp(10)));
         bStop.setVisibility(run ? View.VISIBLE : View.GONE);
@@ -439,7 +447,11 @@ final class Panel {
         arrow.setText(right ? "‹" : "›");
         // цвет стрелки показывает состояние: серая — стоит, зелёная — работает, жёлтая — пауза
         arrow.setBackground(round(!run ? 0xE63A3947 : pause ? 0xE6F9A825 : 0xE62E7D32, dp(10)));
-        root.setBackground(collapsed ? null : round(0xE61C1B22, dp(14)));
+        // рамка панели показывает состояние: зелёная — работает, жёлтая — пауза
+        GradientDrawable bg = round(0xE61C1B22, dp(14));
+        if (run) bg.setStroke(dp(2), pause ? 0xFFF9A825 : 0xFF43A047);
+        root.setBackground(collapsed ? null : bg);
+        status.setTextColor(!run ? 0xFFE6E6E6 : pause ? 0xFFFFD66B : 0xFFA5E8A9);
         root.setPadding(collapsed ? 0 : dp(4), collapsed ? 0 : dp(4), collapsed ? 0 : dp(4), collapsed ? 0 : dp(4));
         // Пока бот работает, экран не гаснет
         if (run != keepOn && lp != null && added) {

@@ -27,12 +27,46 @@ import ru.duckauto.core.Types.Zone;
 /** Все настройки на одном экране, по разделам. Строки собираются заново после каждого изменения — подписи всегда актуальны. */
 public final class SettingsActivity extends Activity {
     private Cfg cfg;
-    private LinearLayout col, section;
+    private LinearLayout col;
+    private EditText search;
+    private final java.util.Set<String> open = new java.util.HashSet<>();
+    private final List<Sec> secs = new java.util.ArrayList<>();
+    private Sec cur;
+
+    /** Раздел настроек: заголовок, карточка и его строки (для сворачивания и поиска). */
+    private static final class Sec {
+        String name;
+        LinearLayout card, body;
+        TextView head;
+        final List<Rw> rows = new java.util.ArrayList<>();
+    }
+
+    private static final class Rw {
+        View view, divider;
+        String hay;
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         cfg = App.cfg(this);
         col = Ui.screen(this, "Настройки", "Изменения сохраняются сразу");
+        String saved = getSharedPreferences("ui", MODE_PRIVATE).getString("setOpen", "Кормление");
+        for (String n : saved.split("\\|")) if (n.length() > 0) open.add(n);
+        search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("🔍 Найти настройку…");
+        search.setTextSize(15);
+        search.setTextColor(Ui.TEXT);
+        search.setHintTextColor(Ui.SUB);
+        search.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 12)));
+        search.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        search.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 6));
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
+            @Override public void onTextChanged(CharSequence c, int a, int b2, int d) { applyFilter(); }
+            @Override public void afterTextChanged(android.text.Editable e) { }
+        });
+        col.addView(search);
     }
 
     @Override protected void onResume() {
@@ -41,8 +75,10 @@ public final class SettingsActivity extends Activity {
     }
 
     private void render() {
-        // оставляем заголовок (два первых элемента), остальное строим заново
-        while (col.getChildCount() > 2) col.removeViewAt(2);
+        // оставляем заголовок и строку поиска (три первых элемента), остальное строим заново
+        while (col.getChildCount() > 3) col.removeViewAt(3);
+        secs.clear();
+        cur = null;
 
         head("Кормление");
         tog("priceCheck", "Проверять цену кормления", "Цена выше предела для уровня и редкости — утку пропускаем");
@@ -150,19 +186,60 @@ public final class SettingsActivity extends Activity {
         go("Импорт настроек", "Из этого приложения или из резервной копии скрипта Duck Auto для AutoX.js", new Runnable() { @Override public void run() { importCfg(); } });
         go("Загрузить эталонные настройки", "Проверенный набор значений, вшитый в приложение. Выбранная игра, счётчики и предметы мерджа не меняются", new Runnable() { @Override public void run() { loadEtalon(); } });
         go("Сбросить все настройки", "Выбранная игра и счётчики сохранятся", new Runnable() { @Override public void run() { resetAll(); } });
+        applyFilter();
     }
 
     // ---------- строки ----------
-    private void head(String t) {
-        section = Ui.card(this);
-        TextView h = Ui.text(this, t, 13, Ui.SUB, true);
-        h.setPadding(0, 0, 0, Ui.dp(this, 2));
-        section.addView(h);
-        col.addView(section);
+    private void head(final String t) {
+        cur = new Sec();
+        cur.name = t;
+        cur.card = Ui.card(this);
+        cur.head = Ui.text(this, t, 14, Ui.SUB, true);
+        cur.head.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        final Sec me = cur;
+        cur.head.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!open.remove(me.name)) open.add(me.name);
+                StringBuilder b = new StringBuilder();
+                for (String n : open) b.append(n).append('|');
+                getSharedPreferences("ui", MODE_PRIVATE).edit().putString("setOpen", b.toString()).apply();
+                applyFilter();
+            }
+        });
+        cur.card.addView(cur.head);
+        cur.body = new LinearLayout(this);
+        cur.body.setOrientation(LinearLayout.VERTICAL);
+        cur.card.addView(cur.body);
+        col.addView(cur.card);
+        secs.add(cur);
+    }
+
+    /** Поиск по названиям и подсказкам; без запроса — разделы сворачиваются и разворачиваются по нажатию на заголовок. */
+    private void applyFilter() {
+        String q = search == null ? "" : search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        boolean searching = q.length() > 0;
+        for (Sec sec : secs) {
+            int shown = 0;
+            for (Rw r : sec.rows) {
+                boolean ok = !searching || r.hay.contains(q);
+                r.view.setVisibility(ok ? View.VISIBLE : View.GONE);
+                if (r.divider != null) r.divider.setVisibility(ok && shown > 0 ? View.VISIBLE : View.GONE);
+                if (ok) shown++;
+            }
+            boolean expanded = searching || open.contains(sec.name);
+            sec.body.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            sec.card.setVisibility(searching && shown == 0 ? View.GONE : View.VISIBLE);
+            sec.head.setText((expanded ? "▾  " : "▸  ") + sec.name + (searching ? "  ·  " + shown : "  ·  " + sec.rows.size()));
+            sec.head.setTextColor(expanded ? Ui.BLUE : Ui.SUB);
+        }
     }
 
     private LinearLayout row(String title, String sub, String value, View right, View.OnClickListener l) {
-        if (section.getChildCount() > 1) section.addView(Ui.divider(this));
+        Rw rw = new Rw();
+        if (cur.rows.size() > 0) {
+            rw.divider = Ui.divider(this);
+            cur.body.addView(rw.divider);
+        }
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -175,7 +252,10 @@ public final class SettingsActivity extends Activity {
         r.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (right != null) r.addView(right);
         if (l != null) r.setOnClickListener(l);
-        section.addView(r);
+        cur.body.addView(r);
+        rw.view = r;
+        rw.hay = (title + " " + (sub == null ? "" : sub)).toLowerCase(java.util.Locale.ROOT);
+        cur.rows.add(rw);
         return r;
     }
 
