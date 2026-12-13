@@ -201,11 +201,12 @@ public class MergeTests {
         check(sim.mergedByType.getOrDefault(1, 0) >= 2, "обычные предметы соединялись: " + sim.mergedByType);
     }
 
-    /** Сундук с таймером — «не трогать», готовый сундук — «открывать нажатием»: открывается ровно когда таймер вышел. */
+    /** Сундук с таймером — «не трогать», готовый сундук — «открывать нажатием»: ячейка → окно → «ОТКРЫТЬ СУНДУК» → анимация → таймер снова. */
     static void openTimerChest() {
         final MergeSim sim = randomBoard(71, 1, 2, 3);
         sim.put(3, 3, 8);                 // сундук с таймером (тип 8), готовый сундук — тип 9
         sim.openType = 9;
+        sim.afterOpenType = 8;
         sim.at(12000, () -> sim.board[3 * 7 + 3] = 9);   // таймер вышел
         Cfg c = cfg();
         Bot b = bot(sim, c);
@@ -216,24 +217,31 @@ public class MergeTests {
         c.set("mIdleStop", Double.valueOf(1));
         b.runSync(Bot.MERGE);
         eq(1, sim.opened, "сундук открыт один раз");
+        check(sim.events.contains("sheet") && sim.events.contains("open-anim"), "окно и кнопка «ОТКРЫТЬ СУНДУК» были");
+        eq(8, sim.board[3 * 7 + 3], "после открытия — снова сундук с таймером");
         eq(0, sim.mergedByType.getOrDefault(8, 0) + sim.mergedByType.getOrDefault(9, 0), "сундуки не соединялись");
         eq(1, b.stats.opened, "в отчёте: открыто 1");
-        check(sim.events.indexOf("opened") >= 0, "нажатие по готовому сундуку было");
         eq(0, sim.pairsLeft(), "обычные предметы соединены до конца");
+        check(b.autoPausedKind() == null, "паузы не было: " + b.autoPausedKind());
 
-        // сундук, который не открывается: три нажатия и пауза, а не бесконечные клики
+        // окно без «МОЖНО ОТКРЫТЬ!» (сундук ещё не готов) — кнопку не нажимаем, автопауза
         final MergeSim s2 = randomBoard(72, 1, 2, 3);
         s2.put(3, 3, 9);
-        s2.openType = -1;
+        s2.openType = 9;
+        s2.afterOpenType = 8;
+        s2.sheetReady = false;
         Cfg c2 = cfg();
-        Bot b2 = bot(s2, c2);
+        c2.set("guardResume", Boolean.FALSE);
+        final Bot b2 = bot(s2, c2);
         Map<Integer, String> ids2 = teach(s2, b2, c2, null, 1, 2, 3, 4, 5, 9);
         List<Merge.MItem> items2 = Merge.load(c2);
         for (Merge.MItem it : items2) if (it.id.equals(ids2.get(9))) it.mode = Merge.OPEN;
         Merge.save(c2, items2);
-        c2.set("mIdleStop", Double.valueOf(1));
+        final List<String> kinds = new ArrayList<>();
+        s2.at(90000, () -> { kinds.add(String.valueOf(b2.autoPausedKind())); b2.stop("тест"); });
         b2.runSync(Bot.MERGE);
-        CoreTests.between(1, 3, b2.stats.opened, "нажатий по неоткрывающемуся сундуку: " + b2.stats.opened);
+        eq("[open]", kinds.toString(), "автопауза «нет окна МОЖНО ОТКРЫТЬ»");
+        eq(0, s2.opened, "кнопку не нажимали");
     }
 
     /** Названия с карточки: категория из текста перед скобками, уровень из скобок, цепочки по уровням. */

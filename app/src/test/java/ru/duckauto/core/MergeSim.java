@@ -37,7 +37,12 @@ public class MergeSim extends SimDevice {
     public boolean rewardCover = true;     // окно награды закрывает поле (иначе поле видно, как при «мелкой» награде)
     public final Map<Integer, String> cardText = new HashMap<>();   // тип → надпись карточки внизу после нажатия на предмет
     public int selIdx = -1;                                        // выбранная нажатием ячейка
-    public int openType = -1, opened;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
+    public int openType = -1, opened;
+    public int afterOpenType = 0;          // что остаётся в ячейке после открытия (сундук с таймером)
+    public boolean sheetReady = true;      // в окне сундука есть «МОЖНО ОТКРЫТЬ!» и кнопка
+    public long openAnimMs = 4000;
+    private boolean sheet, openAnim;
+    private int sheetIdx = -1;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
     public final List<Integer> mergedTypes = new ArrayList<>();
     public final Map<Integer, Integer> mergedByType = new HashMap<>();
@@ -141,7 +146,14 @@ public class MergeSim extends SimDevice {
             || (reward == 2 && Math.abs(x - 0.88 * w) <= 0.04 * w && Math.abs(y - 0.20 * h) <= 0.04 * w);
         int ci = cellAt(x, y);
         if (ci >= 0 && board[ci] > 0 && !cardText.isEmpty() && reward == 0 && !overlay) selIdx = ci;
-        if (openType > 0 && ci >= 0 && board[ci] == openType && reward == 0) { board[ci] = 0; opened++; events.add("opened"); }
+        if (openType > 0 && ci >= 0 && board[ci] == openType && reward == 0 && !sheet && !openAnim) { sheet = true; sheetIdx = ci; events.add("sheet"); }
+        else if (sheet && sheetReady && Math.abs(x - 0.5 * w) <= 0.25 * w && Math.abs(y - 0.915 * h) <= 0.04 * h) {
+            sheet = false;
+            openAnim = true;
+            events.add("open-anim");
+            final int idx = sheetIdx;
+            at(openAnimMs, () -> { openAnim = false; board[idx] = afterOpenType; opened++; events.add("opened"); });
+        }
         if (hit) {
             rewardTaps++;
             events.add("reward-tap");
@@ -151,6 +163,14 @@ public class MergeSim extends SimDevice {
 
     @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
         List<Item> out = super.scan(re, maxLen, zone, gameOnly);
+        if (sheet) {
+            Item r1 = new Item(sheetReady ? "МОЖНО ОТКРЫТЬ!" : "ЧЕРЕЗ 03:59:12", 0.5 * w, 0.78 * h);
+            if (re.matcher(r1.t).find() && r1.t.length() <= maxLen && (zone == null || zone.contains(r1.cx, r1.cy))) out.add(r1);
+            if (sheetReady) {
+                Item r2 = new Item("ОТКРЫТЬ СУНДУК", 0.5 * w, 0.915 * h);
+                if (re.matcher(r2.t).find() && r2.t.length() <= maxLen && (zone == null || zone.contains(r2.cx, r2.cy))) out.add(r2);
+            }
+        }
         if (selIdx >= 0 && cardText.containsKey(board[selIdx])) {
             String t = cardText.get(board[selIdx]);
             Item it = new Item(t, 0.3 * w, 0.8 * h);
@@ -184,7 +204,7 @@ public class MergeSim extends SimDevice {
         sleep(8);   // съёмка стоит времени
         int[] px = bg.clone();
         double cw = (fx2 - fx1) * fw / cols, ch = (fy2 - fy1) * fh / rows;
-        int busyWin = (win != null || popup || overlay || (reward != 0 && rewardCover)) ? 1 : 0;
+        int busyWin = (win != null || popup || overlay || sheet || openAnim || (reward != 0 && rewardCover)) ? 1 : 0;
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
                 int idx = r * cols + c, type = board[idx];

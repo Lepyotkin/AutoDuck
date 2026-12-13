@@ -1300,10 +1300,54 @@ public final class Merge {
         dev.log("merge", "открываю «" + target.it.name + "» в ячейке " + target.cell.r + "," + target.cell.c);
         dev.tap((int) Math.round(target.cell.cx), (int) Math.round(target.cell.cy), 60);
         bot.stats.opened++;
-        bot.sleep(800);
-        Frame g = grab();
-        if (g != null && !rewardClick(g, false)) windowsClosed();
+        // Нажатие на готовый сундук открывает снизу окно «МОЖНО ОТКРЫТЬ!» с жёлтой кнопкой «ОТКРЫТЬ СУНДУК»; после её нажатия идёт
+        // анимация (несколько секунд), награда падает на поле, таймер запускается заново
+        Pattern ready = openPattern("mOpenReady", "МОЖНО ОТКРЫТЬ");
+        Pattern btn = openPattern("mOpenBtn", "^ОТКРЫТЬ( СУНДУК| ЯЙЦО)?[!.]?$");
+        List<Item> bt = null;
+        for (int i = 0; i < 6 && bot.isRunning(); i++) {
+            bot.sleep(i == 0 ? 600 : 300);
+            List<Item> rd = dev.scan(ready, 60, null, cfg.b("readGameOnly"));
+            if (rd != null && !rd.isEmpty()) {
+                bt = dev.scan(btn, 40, null, cfg.b("readGameOnly"));
+                if (bt != null && !bt.isEmpty()) break;
+            }
+        }
+        if (bt == null || bt.isEmpty()) {
+            // окно не появилось или сундук ещё не готов — ничего не нажимаем, чтобы не потратить ресурсы
+            bot.autoPause("open", "после нажатия на «" + target.it.name + "» нет окна «МОЖНО ОТКРЫТЬ!». Если открылось другое окно — закройте его сами и продолжите");
+            return true;
+        }
+        Item b0 = bt.get(0);
+        for (Item x : bt) if (x.cy > b0.cy) b0 = x;   // кнопка внизу окна
+        dev.tap((int) Math.round(b0.cx), (int) Math.round(b0.cy), 60);
+        bot.say("📦 Сундук открывается…");
+        waitFieldBack(Math.max(4000, cfg.l("mOpenWait")));
         return true;
+    }
+
+    private Pattern openPattern(String key, String def) {
+        String re = cfg.s(key);
+        try { return Pattern.compile(re == null || re.isEmpty() ? def : re, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
+        catch (RuntimeException e) { return Pattern.compile(def, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE); }
+    }
+
+    /** Ждёт, пока после анимации поле снова распознаётся (два кадра подряд), но не дольше maxMs. */
+    private void waitFieldBack(long maxMs) {
+        long t0 = dev.now();
+        int good = 0;
+        bot.sleep(1500);   // анимация только началась
+        while (bot.isRunning() && dev.now() - t0 < maxMs) {
+            Frame g = grab();
+            List<Cell> cs = g == null ? null : cells();
+            if (g != null && cs != null) {
+                Scan sc = scan(g, cs, null, items);
+                int free = sc.total - sc.masked;
+                if (free > 0 && sc.known() >= free * 0.5) { if (++good >= 2) return; } else good = 0;
+            }
+            bot.sleep(500);
+        }
+        dev.log("merge", "после открытия поле не вернулось за " + maxMs + " мс");
     }
 
     /** Основной цикл режима «Мердж». */
