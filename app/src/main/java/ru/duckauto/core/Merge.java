@@ -1380,16 +1380,16 @@ public final class Merge {
     /**
      * Ждёт, пока после анимации поле снова распознаётся (три кадра подряд), но не дольше maxMs.
      * tapChest: во время анимации открытия нажимает на сундук посреди экрана — тогда предметы падают в очередь.
-     * Первые три нажатия делаются в любом случае (под затемнением поле может «узнаваться»), дальше — пока поле не вернулось.
+     * Первые «mChestTaps» нажатий делаются в любом случае (под затемнением поле может «узнаваться»), дальше — пока поле не вернулось.
      */
     private void waitFieldBack(long maxMs, boolean tapChest) {
         long t0 = dev.now(), lastTap = 0;
         int good = 0, taps = 0;
-        bot.sleep(1500);   // анимация только началась
+        bot.sleep(Math.max(0, cfg.l("mChestWait")));   // анимация только началась, сундук появляется
         Pt chest = tapChest ? cfg.pt("mChestPt") : null;
         Size sz = chest == null ? null : dev.size();
         while (bot.isRunning() && dev.now() - t0 < maxMs) {
-            if (chest != null && (taps < 3 || good == 0) && dev.now() - lastTap >= 1100) {
+            if (chest != null && (taps < Math.max(0, cfg.i("mChestTaps")) || good == 0) && dev.now() - lastTap >= 1100) {
                 lastTap = dev.now();
                 taps++;
                 dev.tap((int) Math.round(chest.x * sz.w), (int) Math.round(chest.y * sz.h), 60);
