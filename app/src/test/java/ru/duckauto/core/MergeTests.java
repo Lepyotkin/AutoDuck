@@ -281,6 +281,89 @@ public class MergeTests {
         check(b0.merge.problemOpen() != null, "без предметов «открывать нажатием» режим не запускается");
     }
 
+    /** Турнир: «СДАТЬ» нажимается, когда кнопка встала на место; стоп по счёту, по тишине; не срабатывает — не долбим. */
+    static void tournament() {
+        // 1. кнопка выезжает с края экрана; стоп по счёту 20 (четыре сдачи по 5)
+        final MergeSim sim = new MergeSim(7, 7);
+        sim.tourOrders = 6;
+        sim.tourSlide = true;
+        sim.tourStart();
+        Cfg c = cfg();
+        c.set("mTourStop", Double.valueOf(20));
+        final Bot b = bot(sim, c);
+        sim.at(600000, () -> b.stop("тест: завис"));
+        b.runSync(Bot.TOUR);
+        check(b.lastEnd().contains("набрано очков: 20"), "остановка по счёту: " + b.lastEnd());
+        eq(4, sim.tourDelivered, "сдано четыре заказа");
+        eq(4, b.stats.delivered, "в отчёте: сдано 4");
+        eq(0, sim.tourEdgeTaps, "по кнопке у края экрана (пока выезжает) не нажимали");
+
+        // 2. заказы кончились — стоп по времени ожидания
+        final MergeSim s2 = new MergeSim(7, 7);
+        s2.tourOrders = 2;
+        s2.tourStart();
+        Cfg c2 = cfg();
+        c2.set("mTourIdle", Double.valueOf(0.05));
+        final Bot b2 = bot(s2, c2);
+        s2.at(600000, () -> b2.stop("тест: завис"));
+        b2.runSync(Bot.TOUR);
+        check(b2.lastEnd().contains("заказов нет"), "стоп по тишине: " + b2.lastEnd());
+        eq(2, s2.tourDelivered, "обе сдачи прошли");
+
+        // 3. кнопка есть, но не срабатывает: не больше пары нажатий за паузу
+        final MergeSim s3 = new MergeSim(7, 7);
+        s3.tourOrders = 3;
+        s3.tourWorks = false;
+        s3.tourStart();
+        Cfg c3 = cfg();
+        final Bot b3 = bot(s3, c3);
+        s3.at(60000, () -> b3.stop("тест: время вышло"));
+        b3.runSync(Bot.TOUR);
+        eq(0, s3.tourDelivered, "ничего не сдано");
+        check(s3.tourBtnTaps >= 2 && s3.tourBtnTaps <= 14, "нажатий за минуту: " + s3.tourBtnTaps);
+
+        // 4. предел по числу сдач
+        final MergeSim s4 = new MergeSim(7, 7);
+        s4.tourOrders = 9;
+        s4.tourStart();
+        Cfg c4 = cfg();
+        c4.set("mTourMax", Double.valueOf(3));
+        final Bot b4 = bot(s4, c4);
+        s4.at(600000, () -> b4.stop("тест: завис"));
+        b4.runSync(Bot.TOUR);
+        check(b4.lastEnd().contains("сдано заказов: 3"), "стоп по числу сдач: " + b4.lastEnd());
+
+        // 5. проверка «что видит бот»
+        final MergeSim s5 = new MergeSim(7, 7);
+        s5.tourOrders = 1;
+        s5.tourStart();
+        Bot b5 = bot(s5, cfg());
+        String d = b5.tour.describe();
+        check(d.contains("СДАТЬ") && d.contains("найдена"), "описание: " + d);
+
+        // 6. «Мердж» с включённой сдачей заказов: и поле доведено до конца, и заказы сданы
+        final MergeSim s6 = randomBoard(61, 1, 2, 3);
+        s6.tourOrders = 5;
+        s6.tourStart();
+        Cfg c6 = cfg();
+        c6.set("mTourAlso", Boolean.TRUE);
+        Bot b6 = setup(s6, c6, 1, 2, 3, 4, 5);
+        b6.runSync(Bot.MERGE);
+        eq(0, s6.pairsLeft(), "мердж довёл поле до конца");
+        eq(5, s6.tourDelivered, "и заказы сданы");
+
+        // 7. «Турнир» вместе с мерджем
+        final MergeSim s7 = randomBoard(62, 1, 2, 3);
+        s7.tourOrders = 4;
+        s7.tourStart();
+        Cfg c7 = cfg();
+        c7.set("mTourMerge", Boolean.TRUE);
+        Bot b7 = setup(s7, c7, 1, 2, 3, 4, 5);
+        b7.runSync(Bot.TOUR);
+        eq(0, s7.pairsLeft(), "в режиме «Турнир + соединять» поле доведено до конца");
+        eq(4, s7.tourDelivered, "заказы сданы");
+    }
+
     /** Названия с карточки: категория из текста перед скобками, уровень из скобок, цепочки по уровням. */
     static void autoNames() {
         MergeSim sim = new MergeSim(7, 7);

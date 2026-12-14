@@ -58,7 +58,8 @@ final class Engine {
     String problem(String mode) {
         String p = problem();
         if (p != null) return p;
-        if (Bot.isMergeLike(mode)) {
+        if (Bot.TOUR.equals(mode) && !cfg.b("mTourMerge")) return null;   // только сдача заказов: поле и снимки не нужны
+        if (Bot.isMergeLike(mode) || Bot.TOUR.equals(mode)) {
             if (!Capture.isOn() && android.os.Build.VERSION.SDK_INT < 30)
                 return "Мерджу нужны снимки экрана: на Android ниже 11 включите «Разрешить захват экрана» на главном экране";
             return Bot.OPEN.equals(mode) ? bot.merge.problemOpen() : bot.merge.problem(Bot.SORT.equals(mode));

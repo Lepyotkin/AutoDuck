@@ -132,6 +132,9 @@ public final class MainActivity extends Activity {
         c3.addView(Ui.button(this, "🎁  Только открывать (без соединений)", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.OPEN); }
         }));
+        c3.addView(Ui.button(this, "🏆  Турнир: сдавать заказы", Ui.GREEN, new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(Bot.TOUR); }
+        }));
         c3.addView(Ui.button(this, "🧹  Упорядочить поле мерджа", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) { startMode(Bot.SORT); }
         }));
@@ -260,6 +263,7 @@ public final class MainActivity extends Activity {
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
         String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»."
             
+            : Bot.TOUR.equals(mode) ? "Откройте экран мерджа с полосой заказов — бот будет нажимать «СДАТЬ»."
             : Bot.isMergeLike(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
             : "Откройте экран кормления уток — бот начнёт через пару секунд.";
         Toast.makeText(this, hint, Toast.LENGTH_LONG).show();

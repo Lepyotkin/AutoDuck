@@ -11,7 +11,7 @@ public final class Bot {
     /** Пакет самого приложения: панель управления не считается «уходом из игры». */
     public static String OWN = "ru.duckauto";
 
-    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort", OPEN = "open";
+    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort", OPEN = "open", TOUR = "tour";
 
     /** Режимы, которые работают с полем мерджа. */
     public static boolean isMergeLike(String m) { return MERGE.equals(m) || SORT.equals(m) || OPEN.equals(m); }
@@ -21,7 +21,7 @@ public final class Bot {
         public volatile int ducks, clicks, fed, skipped, expensive, pstop, busy, ready, sale, breed, popups, wins;
         public volatile long scanMs, swipeMs;
         public volatile int adsClaimed, adsWatched, adsNoAds, adsReal, adsFails, adsPasses;
-        public volatile int merges, mergeFails, swaps, opened;
+        public volatile int merges, mergeFails, swaps, opened, delivered;
         public volatile long start, end;
         int flushedClicks, flushedAds;
     }
@@ -37,6 +37,7 @@ public final class Bot {
     public final Feed feed;
     public final Ads ads;
     public final Merge merge;
+    public final Tour tour;
     public volatile Stats stats = new Stats();
     public volatile Listener listener;
     /** Случайные добавки к точкам кликов и паузам. В тестах засевается для повторяемости. */
@@ -60,6 +61,7 @@ public final class Bot {
         this.feed = new Feed(this);
         this.ads = new Ads(this);
         this.merge = new Merge(this);
+        this.tour = new Tour(this);
     }
 
     // ---------- состояние ----------
@@ -94,6 +96,7 @@ public final class Bot {
         if (MERGE.equals(m)) return "Мердж";
         if (SORT.equals(m)) return "Упорядочивание поля";
         if (OPEN.equals(m)) return "Открывание предметов";
+        if (TOUR.equals(m)) return "Турнир";
         return "Кормление";
     }
 
@@ -125,13 +128,14 @@ public final class Bot {
     }
 
     private void prepare(String m) {
-        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m) && !OPEN.equals(m)) m = FEED;
+        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m) && !OPEN.equals(m) && !TOUR.equals(m)) m = FEED;
         mode = m;
         stats = new Stats();
         stats.start = dev.now();
         reader.ignoredWin.clear();   // окна, которые не удалось закрыть в прошлый раз, пробуем снова
         feed.reset();
         ads.reset();
+        tour.reset();
         startTime = dev.now();
         lastGuardT = 0;
         lastEnd = "";
@@ -148,6 +152,8 @@ public final class Bot {
                 runGuarded("feed", new Runnable() { @Override public void run() { feed.body(); } });
             } else if (MERGE.equals(m)) {
                 runGuarded("merge", new Runnable() { @Override public void run() { merge.body(); } });
+            } else if (TOUR.equals(m)) {
+                runGuarded("tour", new Runnable() { @Override public void run() { if (cfg.b("mTourMerge")) merge.body(true); else tour.body(); } });
             } else if (OPEN.equals(m)) {
                 runGuarded("open", new Runnable() { @Override public void run() { merge.openBody(); } });
             } else if (SORT.equals(m)) {
@@ -298,6 +304,7 @@ public final class Bot {
         if (s.ducks > 0) b.append("уток: ").append(s.ducks).append(", кликов: ").append(s.clicks);
         if (s.adsClaimed > 0) { if (b.length() > 0) b.append("; "); b.append("реклам: ").append(s.adsClaimed); }
         if (s.merges > 0) { if (b.length() > 0) b.append("; "); b.append("соединений: ").append(s.merges); }
+        if (s.delivered > 0) { if (b.length() > 0) b.append("; "); b.append("сдано заказов: ").append(s.delivered); }
         if (s.opened > 0) { if (b.length() > 0) b.append("; "); b.append("открыто: ").append(s.opened); }
         if (s.swaps > 0) { if (b.length() > 0) b.append("; "); b.append("перестановок: ").append(s.swaps); }
         return b.length() > 0 ? "\n" + b : "";

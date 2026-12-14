@@ -44,6 +44,13 @@ public class MergeSim extends SimDevice {
     public long openAnimMs = 4000;
     public boolean animNeedsTap;           // анимация открытия кончается только после нажатия на сундук посреди экрана
     public int chestTaps;
+    // турнир: полоса заказов над полем — кнопка «СДАТЬ» и счёт «N/30»
+    public int tourOrders;                 // сколько заказов ещё можно сдать
+    public boolean tourWorks = true;       // нажатие «СДАТЬ» срабатывает
+    public boolean tourSlide;              // кнопка сначала выезжает с правого края экрана
+    public int tourPts, tourDelivered, tourBtnTaps, tourEdgeTaps;
+    private boolean tourReady;
+    private long tourReadyAt;
     private boolean sheet, openAnim;
     private int sheetIdx = -1;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
@@ -143,8 +150,27 @@ public class MergeSim extends SimDevice {
         return true;
     }
 
+    /** Первый покупатель пришёл. */
+    public synchronized void tourStart() {
+        tourReady = tourOrders > 0;
+        tourReadyAt = t;
+    }
+
+    private double tourBtnX() { return (tourSlide && t - tourReadyAt < 500 ? 0.995 : 0.35) * w; }
+
     @Override public synchronized void tap(int x, int y, int pressMs) {
         super.tap(x, y, pressMs);
+        if (tourReady && Math.abs(x - tourBtnX()) <= 0.08 * w && Math.abs(y - 0.27 * h) <= 0.03 * h) {
+            tourBtnTaps++;
+            if (x > 0.9 * w) tourEdgeTaps++;
+            if (tourWorks) {
+                tourReady = false;
+                tourDelivered++;
+                tourOrders--;
+                at(1500, () -> tourPts += 5);
+                at(2200, () -> { if (tourOrders > 0) { tourReady = true; tourReadyAt = t; } });
+            }
+        }
         boolean hit = (reward == 1 && x >= 0.22 * w && x <= 0.78 * w && y >= 0.79 * h && y <= 0.85 * h)
             || (reward == 2 && Math.abs(x - 0.88 * w) <= 0.04 * w && Math.abs(y - 0.20 * h) <= 0.04 * w);
         int ci = cellAt(x, y);
@@ -171,6 +197,14 @@ public class MergeSim extends SimDevice {
 
     @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
         List<Item> out = super.scan(re, maxLen, zone, gameOnly);
+        if (tourOrders > 0 || tourDelivered > 0) {
+            Item c = new Item(tourPts > 0 ? tourPts + "/30" : "СТАРТ", 0.07 * w, 0.255 * h);
+            if (re.matcher(c.t).find() && c.t.length() <= maxLen && (zone == null || zone.contains(c.cx, c.cy))) out.add(c);
+            if (tourReady) {
+                Item b = new Item("СДАТЬ", tourBtnX(), 0.27 * h);
+                if (re.matcher(b.t).find() && b.t.length() <= maxLen && (zone == null || zone.contains(b.cx, b.cy))) out.add(b);
+            }
+        }
         if (queueLeft >= 0) {
             Item q = new Item("СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ " + queueLeft, 0.6 * w, 0.79 * h);
             if (re.matcher(q.t).find() && q.t.length() <= maxLen && (zone == null || zone.contains(q.cx, q.cy))) out.add(q);

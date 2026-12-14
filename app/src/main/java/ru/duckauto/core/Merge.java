@@ -1456,7 +1456,11 @@ public final class Merge {
     }
 
     /** Основной цикл режима «Мердж». */
-    public void body() {
+    public void body() { body(false); }
+
+    /** tournament — режим «Турнир» вместе с мерджем: заказы сдаются при каждой возможности. */
+    public void body(boolean tournament) {
+        final boolean tourOn = tournament || cfg.b("mTourAlso");
         reset();
         items = load(cfg);
         cats = loadCats(cfg);
@@ -1472,6 +1476,11 @@ public final class Merge {
             if (bot.guardCheck(1500)) continue;
             String why = stopWhy(null);
             if (why != null) { bot.autoStop(why); break; }
+            if (tourOn) {   // сдача заказов турнира: не пока соединения в пути — сдаваемый предмет мог быть среди них
+                why = bot.tour.stopWhy();
+                if (why != null) { bot.autoStop(why); break; }
+                if (pend.isEmpty() && bot.tour.step(true)) continue;
+            }
 
             Frame f = grab();
             if (f == null) {
