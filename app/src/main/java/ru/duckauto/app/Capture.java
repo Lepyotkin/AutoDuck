@@ -28,8 +28,7 @@ final class Capture {
     private static MediaProjection proj;
     private static VirtualDisplay vd;
     private static ImageReader reader;
-    private static byte[] frame;
-    private static int fw, fh, stride, pix, screenW, screenH;
+    private static int fw, fh, screenW, screenH;
     private static long seq;
 
     static boolean isOn() { return on; }
@@ -50,10 +49,11 @@ final class Capture {
             screenW = dm.widthPixels;
             screenH = dm.heightPixels;
             int w = Math.max(2, (dm.widthPixels / 2) & ~1), hh = Math.max(2, (dm.heightPixels / 2) & ~1);
-            reader = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 2);
+            reader = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 3);
             vd = proj.createVirtualDisplay("duckauto", w, hh, dm.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, h);
-            frame = null;
+            last = null;
+            lastAt = 0;
             on = true;
             Logger.log("capture", "захват экрана включён " + w + "×" + hh);
             return true;
@@ -70,42 +70,44 @@ final class Capture {
         try { if (vd != null) vd.release(); } catch (RuntimeException e) { /* уже закрыт */ }
         try { if (reader != null) reader.close(); } catch (RuntimeException e) { /* уже закрыт */ }
         try { if (proj != null) proj.stop(); } catch (RuntimeException e) { /* уже остановлен */ }
-        vd = null; reader = null; proj = null; frame = null;
+        try { if (last != null) last.close(); } catch (RuntimeException e) { /* уже закрыт */ }
+        vd = null; reader = null; proj = null; last = null;
         if (was) Logger.log("capture", "захват экрана выключен");
     }
 
-    /** Забирает самый свежий из готовых кадров; true — кадр получен. Вызывать под замком класса. */
+    /** Последний полученный кадр: его буфер читаем на месте, без копирования всего экрана. Закрывается при смене кадра и в stop(). */
+    private static Image last;
+    private static long lastAt;   // когда очередь кадров читали в последний раз
+
+    /** Берёт самый свежий готовый кадр, если он новее прежнего. true — пришёл новый. Вызывать под замком класса. */
     private static boolean pull() {
-        Image img = reader.acquireLatestImage();
-        if (img == null) return false;
-        try {
-            Image.Plane p = img.getPlanes()[0];
-            ByteBuffer b = p.getBuffer();
-            int need = b.remaining();
-            if (frame == null || frame.length != need) frame = new byte[need];
-            b.get(frame, 0, need);
-            stride = p.getRowStride();
-            pix = p.getPixelStride();
-            fw = img.getWidth();
-            fh = img.getHeight();
-            seq++;
-        } finally { img.close(); }
+        Image n = reader.acquireLatestImage();
+        if (n == null) return false;
+        if (last != null) last.close();
+        last = n;
+        fw = n.getWidth();
+        fh = n.getHeight();
+        seq++;
         return true;
     }
 
     /**
-     * Забирает новый кадр, если он есть. true — есть какой-то кадр (новый или прежний). Вызывать под замком класса.
-     * Очередь ImageReader, пока её давно не читали, заполняется и держит УСТАРЕВШИЕ кадры (первое чтение после
-     * паузы отдаёт картинку минутной давности). Поэтому читаем несколько раз подряд с короткой паузой, пока идут новые.
+     * Обновляет last. Пока очередь ImageReader долго не читали, она заполнена УСТАРЕВШИМИ кадрами (первое чтение
+     * после паузы отдаёт картинку минутной давности), поэтому после паузы ждём кадр новее — недолго, до ~100 мс.
+     * При частом чтении лишних ожиданий нет. true — какой-то кадр есть (если экран не менялся, прежний остаётся верным).
      */
     private static boolean acquire() {
+        long t = android.os.SystemClock.uptimeMillis();
+        boolean idle = t - lastAt > 250;
         pull();
-        for (int i = 0; i < 6; i++) {
-            try { Thread.sleep(45); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-            if (!pull()) break;
+        if (idle) {
+            for (int i = 0; i < 4; i++) {
+                try { Thread.sleep(25); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                if (pull()) break;
+            }
         }
-        // Экран не менялся — новых кадров нет, и последний кадр остаётся верным
-        return frame != null;
+        lastAt = android.os.SystemClock.uptimeMillis();
+        return last != null;
     }
 
     /** Цвета в сетке 10×10 точек внутри области (доли экрана): 300 чисел. null — кадра нет. */
@@ -113,6 +115,9 @@ final class Capture {
         if (!on || reader == null) return null;
         try {
             if (!acquire()) return null;
+            Image.Plane pl = last.getPlanes()[0];
+            ByteBuffer b = pl.getBuffer();
+            int stride = pl.getRowStride(), pix = pl.getPixelStride(), lim = b.limit();
             int[] out = new int[300];
             int k = 0;
             for (int gy = 0; gy < 10; gy++) {
@@ -122,10 +127,10 @@ final class Capture {
                     x = Math.max(0, Math.min(fw - 1, x));
                     y = Math.max(0, Math.min(fh - 1, y));
                     int off = y * stride + x * pix;
-                    if (off + 2 >= frame.length) return null;
-                    out[k++] = frame[off] & 0xFF;
-                    out[k++] = frame[off + 1] & 0xFF;
-                    out[k++] = frame[off + 2] & 0xFF;
+                    if (off + 2 >= lim) return null;
+                    out[k++] = b.get(off) & 0xFF;
+                    out[k++] = b.get(off + 1) & 0xFF;
+                    out[k++] = b.get(off + 2) & 0xFF;
                 }
             }
             return out;
@@ -156,14 +161,19 @@ final class Capture {
         }
     }
 
+    /** Переводит last в Frame (RGB). Построчно копирует буфер в маленький массив — быстрее, чем по байту из direct-буфера. */
     private static Frame build() {
+        Image.Plane pl = last.getPlanes()[0];
+        ByteBuffer b = pl.getBuffer().duplicate();
+        int stride = pl.getRowStride(), pix = pl.getPixelStride();
         int[] px = new int[fw * fh];
-        byte[] f = frame;
+        byte[] row = new byte[stride];
         int i = 0;
         for (int y = 0; y < fh; y++) {
-            int off = y * stride;
-            for (int x = 0; x < fw; x++, off += pix) {
-                px[i++] = ((f[off] & 0xFF) << 16) | ((f[off + 1] & 0xFF) << 8) | (f[off + 2] & 0xFF);
+            b.position(y * stride);
+            b.get(row, 0, Math.min(stride, b.remaining()));
+            for (int x = 0, off = 0; x < fw; x++, off += pix) {
+                px[i++] = ((row[off] & 0xFF) << 16) | ((row[off + 1] & 0xFF) << 8) | (row[off + 2] & 0xFF);
             }
         }
         return new Frame(fw, fh, px, screenW, screenH, seq);

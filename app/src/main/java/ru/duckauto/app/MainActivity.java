@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
 
     // ---------- построение ----------
     private void build() {
-        LinearLayout col = Ui.screen(this, "Duck Auto", "Кормление уток, реклама и мердж");
+        LinearLayout col = Ui.screen(this, "Duck Auto", "Кормление уток, реклама и мердж  ·  сборка " + App.version(this));
 
         LinearLayout c1 = Ui.card(this);
         c1.addView(Ui.text(this, "1. Служба", 13, Ui.SUB, true));
