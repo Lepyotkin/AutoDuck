@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Random;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import ru.duckauto.core.Types.Item;
@@ -51,6 +53,15 @@ public class MergeSim extends SimDevice {
     public int tourPts, tourDelivered, tourBtnTaps, tourEdgeTaps;
     private boolean tourReady;
     private long tourReadyAt;
+    // турнир по заказам: покупатели просят предметы по очереди; кнопка «СДАТЬ» появляется, когда нужный предмет есть на поле,
+    // а сам предмет (первый по порядку ячеек) подсвечивается зелёной плиткой — как в игре
+    public final List<Integer> tourNeeds = new ArrayList<>();
+    public int tourNeedIdx;
+    public long tourArrive = 1500;         // сколько идёт новый покупатель, мс
+    public long tourNeedAt;                // когда придёт нынешний покупатель (время симуляции); 0 — уже здесь
+    public final List<Integer> deliveredAtMerged = new ArrayList<>();   // сколько соединений было к каждой сдаче
+    public final List<Long> deliveredAt = new ArrayList<>();            // когда сдали
+    public final Set<Integer> mergedCells = new HashSet<>();            // ячейки, которые участвовали в соединениях
     private boolean sheet, openAnim;
     private int sheetIdx = -1;     // тип «готовый сундук»: нажатие на него убирает предмет с поля
     public int merged, drags, batchesDrag, wrongDrops, busyDrops, lostDrops, emptyDrags;
@@ -133,6 +144,8 @@ public class MergeSim extends SimDevice {
             mergedTypes.add(ta);
             mergedByType.put(ta, (mergedByType.containsKey(ta) ? mergedByType.get(ta) : 0) + 1);
             animUntil[a] = animUntil[b] = now() + animMs;
+            mergedCells.add(a);
+            mergedCells.add(b);
             return;
         }
         board[a] = tb;
@@ -156,19 +169,40 @@ public class MergeSim extends SimDevice {
         tourReadyAt = t;
     }
 
+    /** Ячейка с предметом, который просит нынешний покупатель (первая по порядку); −1 — покупателя нет или предмета на поле нет. */
+    private int needCell() {
+        if (tourNeedIdx >= tourNeeds.size() || now() < tourNeedAt) return -1;
+        int want = tourNeeds.get(tourNeedIdx);
+        for (int i = 0; i < board.length; i++) if (board[i] == want && now() >= animUntil[i]) return i;
+        return -1;
+    }
+
+    private boolean btnShown() { return tourNeeds.isEmpty() ? tourReady : needCell() >= 0; }
+
     private double tourBtnX() { return (tourSlide && t - tourReadyAt < 500 ? 0.995 : 0.35) * w; }
 
     @Override public synchronized void tap(int x, int y, int pressMs) {
         super.tap(x, y, pressMs);
-        if (tourReady && Math.abs(x - tourBtnX()) <= 0.08 * w && Math.abs(y - 0.27 * h) <= 0.03 * h) {
+        if (btnShown() && Math.abs(x - tourBtnX()) <= 0.08 * w && Math.abs(y - 0.27 * h) <= 0.03 * h) {
             tourBtnTaps++;
             if (x > 0.9 * w) tourEdgeTaps++;
-            if (tourWorks) {
+            if (tourWorks && tourNeeds.isEmpty()) {
                 tourReady = false;
                 tourDelivered++;
                 tourOrders--;
                 at(1500, () -> tourPts += 5);
                 at(2200, () -> { if (tourOrders > 0) { tourReady = true; tourReadyAt = t; } });
+            } else if (tourWorks) {
+                int idx = needCell();
+                if (idx >= 0) {
+                    board[idx] = queue.isEmpty() ? 0 : queue.get(qi++ % queue.size());
+                    tourDelivered++;
+                    deliveredAtMerged.add(merged);
+                    deliveredAt.add(now());
+                    tourNeedIdx++;
+                    tourNeedAt = now() + tourArrive;
+                    at(1500, () -> tourPts += 5);
+                }
             }
         }
         boolean hit = (reward == 1 && x >= 0.22 * w && x <= 0.78 * w && y >= 0.79 * h && y <= 0.85 * h)
@@ -197,10 +231,10 @@ public class MergeSim extends SimDevice {
 
     @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
         List<Item> out = super.scan(re, maxLen, zone, gameOnly);
-        if (tourOrders > 0 || tourDelivered > 0) {
+        if (tourOrders > 0 || tourDelivered > 0 || !tourNeeds.isEmpty()) {
             Item c = new Item(tourPts > 0 ? tourPts + "/30" : "СТАРТ", 0.07 * w, 0.255 * h);
             if (re.matcher(c.t).find() && c.t.length() <= maxLen && (zone == null || zone.contains(c.cx, c.cy))) out.add(c);
-            if (tourReady) {
+            if (btnShown()) {
                 Item b = new Item("СДАТЬ", tourBtnX(), 0.27 * h);
                 if (re.matcher(b.t).find() && b.t.length() <= maxLen && (zone == null || zone.contains(b.cx, b.cy))) out.add(b);
             }
@@ -250,6 +284,7 @@ public class MergeSim extends SimDevice {
         sleep(8);   // съёмка стоит времени
         int[] px = bg.clone();
         double cw = (fx2 - fx1) * fw / cols, ch = (fy2 - fy1) * fh / rows;
+        final int hlIdx = needCell();
         int busyWin = (win != null || popup || overlay || sheet || openAnim || (reward != 0 && rewardCover)) ? 1 : 0;
         for (int r = 0; r < rows; r++) {
             for (int c = 0; c < cols; c++) {
@@ -257,7 +292,7 @@ public class MergeSim extends SimDevice {
                 int x0 = (int) Math.round(fx1 * fw + c * cw), x1 = (int) Math.round(fx1 * fw + (c + 1) * cw);
                 int y0 = (int) Math.round(fy1 * fh + r * ch), y1 = (int) Math.round(fy1 * fh + (r + 1) * ch);
                 boolean flash = now() < animUntil[idx];
-                int tile = idx == selIdx ? 0x7A7A33 : ((r + c) & 1) == 0 ? 0x33414D : 0x2E3B46;
+                int tile = idx == selIdx ? 0x7A7A33 : idx == hlIdx ? 0x1B5E2B : ((r + c) & 1) == 0 ? 0x33414D : 0x2E3B46;
                 for (int y = y0 + 1; y < y1 - 1; y++) {
                     for (int x = x0 + 1; x < x1 - 1; x++) {
                         int col;

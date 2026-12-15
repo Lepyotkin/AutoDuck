@@ -358,10 +358,111 @@ public class MergeTests {
         s7.tourStart();
         Cfg c7 = cfg();
         c7.set("mTourMerge", Boolean.TRUE);
+        c7.set("mTourIdle", Double.valueOf(3));   // в турнире мердж сам не останавливается: ждёт новые заказы
         Bot b7 = setup(s7, c7, 1, 2, 3, 4, 5);
         b7.runSync(Bot.TOUR);
         eq(0, s7.pairsLeft(), "в режиме «Турнир + соединять» поле доведено до конца");
         eq(4, s7.tourDelivered, "заказы сданы");
+        check(b7.lastEnd().contains("заказов нет"), "остановка по тишине заказов: " + b7.lastEnd());
+    }
+
+    /**
+     * Подбор под заказ: заказ ждёт без кнопки — бот сначала соединяет то, что даст недостающий предмет; предметы с зелёной рамкой
+     * не трогает; сдача не голодает, даже когда соединения идут без перерыва.
+     */
+    static void tournamentHunt() {
+        // 1. тип 1 стоит в списке первым, но из него выйдет 2 (их уже три на поле); тип 5 даст недостающий 6 — его и просят
+        for (int variant = 0; variant < 2; variant++) {
+            final MergeSim sim = new MergeSim(7, 7);
+            sim.chain(1, 2);
+            sim.chain(5, 6);
+            sim.put(0, 0, 1).put(0, 1, 1).put(0, 2, 1).put(0, 3, 1).put(2, 0, 2).put(2, 1, 2).put(2, 2, 2).put(4, 0, 5).put(4, 1, 5);
+            sim.tourNeeds.add(6);
+            Cfg c = cfg();
+            final Bot b = bot(sim, c);
+            Map<Integer, String> ids = teach(sim, b, c, new HashSet<>(Arrays.asList(2)), 1, 2, 5, 6);
+            Merge.setNext(c, ids.get(1), ids.get(2));
+            Merge.setNext(c, ids.get(5), ids.get(6));
+            c.set("mStopMerges", Double.valueOf(1));
+            if (variant == 1) {   // подбор выключен, соединяем всё подряд по списку
+                c.set("mTourHunt", Boolean.FALSE);
+                c.set("mTourMerge", Boolean.TRUE);
+            }
+            sim.at(300000, () -> b.stop("тест: завис"));
+            b.runSync(Bot.TOUR);
+            eq(1, sim.mergedTypes.size(), "одно соединение (вариант " + variant + ")");
+            eq(variant == 0 ? 5 : 1, sim.mergedTypes.get(0).intValue(), "первым соединили " + (variant == 0 ? "то, что даёт недостающий предмет" : "по списку"));
+        }
+
+        // 2. подбор до конца: появился 6 — сдали заказ и остановились; остальное поле не тронуто
+        final MergeSim s2 = new MergeSim(7, 7);
+        s2.chain(1, 2);
+        s2.chain(5, 6);
+        s2.put(0, 0, 1).put(0, 1, 1).put(0, 2, 1).put(0, 3, 1).put(2, 0, 2).put(2, 1, 2).put(2, 2, 2).put(4, 0, 5).put(4, 1, 5);
+        s2.tourNeeds.add(6);
+        Cfg c2 = cfg();
+        final Bot b2 = bot(s2, c2);
+        Map<Integer, String> ids2 = teach(s2, b2, c2, new HashSet<>(Arrays.asList(2)), 1, 2, 5, 6);
+        Merge.setNext(c2, ids2.get(1), ids2.get(2));
+        Merge.setNext(c2, ids2.get(5), ids2.get(6));
+        c2.set("mTourMax", Double.valueOf(1));
+        s2.at(300000, () -> b2.stop("тест: завис"));
+        b2.runSync(Bot.TOUR);
+        check(b2.lastEnd().contains("сдано заказов: 1"), "остановка после сдачи: " + b2.lastEnd());
+        eq(1, s2.tourDelivered, "заказ сдан");
+        eq(1, s2.merged, "для этого хватило одного соединения");
+        check(s2.pairsLeft() > 0, "остальные пары на поле не тронуты");
+
+        // 3. предмет, подсвеченный зелёной рамкой, не соединяют: ближайшая пара — с ним, но берут другую
+        final MergeSim s3 = new MergeSim(7, 7);
+        s3.chain(7, 8);
+        s3.put(0, 0, 7).put(0, 1, 7).put(5, 5, 7);
+        s3.tourNeeds.add(7);
+        s3.tourWorks = false;   // кнопка не срабатывает — рамка остаётся на месте
+        Cfg c3 = cfg();
+        c3.set("mTourAlso", Boolean.TRUE);
+        c3.set("mStopMerges", Double.valueOf(1));
+        final Bot b3 = bot(s3, c3);
+        teach(s3, b3, c3, new HashSet<>(Arrays.asList(8)), 7, 8);
+        s3.at(300000, () -> b3.stop("тест: завис"));
+        b3.runSync(Bot.MERGE);
+        eq(1, s3.merged, "одно соединение");
+        check(!s3.mergedCells.contains(0), "подсвеченную ячейку (0,0) не соединяли: " + s3.mergedCells);
+        check(s3.mergedCells.contains(1) && s3.mergedCells.contains(5 * 7 + 5), "соединили две другие: " + s3.mergedCells);
+
+        // 4. соединения идут без перерыва (очередь не кончается), покупатель приходит позже — сдача не ждёт конца мерджа
+        final MergeSim s4 = new MergeSim(7, 7);
+        s4.chain(1, 2, 3, 4, 5, 6, 7, 8, 9);
+        s4.fill(44, 0.0, 1, 1, 1, 2);
+        s4.put(6, 6, 9);
+        s4.queue.add(1);
+        s4.tourNeeds.add(9);
+        final long arrive = 20000 + s4.now();
+        s4.tourNeedAt = arrive;
+        Cfg c4 = cfg();
+        c4.set("mTourAlso", Boolean.TRUE);
+        c4.set("mTourMax", Double.valueOf(1));
+        final Bot b4 = bot(s4, c4);
+        teach(s4, b4, c4, new HashSet<>(Arrays.asList(9)), 1, 2, 3, 4, 5, 6, 7, 8, 9);
+        s4.at(200000, () -> b4.stop("тест: завис"));
+        b4.runSync(Bot.MERGE);
+        check(b4.lastEnd().contains("сдано заказов: 1"), "сдали и остановились: " + b4.lastEnd());
+        eq(1, s4.tourDelivered, "заказ сдан");
+        check(s4.merged > 20, "соединения шли всё это время: " + s4.merged);
+        long late = s4.deliveredAt.get(0) - arrive;
+        check(late >= 0 && late <= 8000, "сдали не позже 8 с после прихода покупателя: " + late + " мс");
+
+        // 5. проверка «что видит бот»: подсвеченная ячейка названа по ряду и столбцу
+        final MergeSim s5 = new MergeSim(7, 7);
+        s5.chain(7, 8);
+        s5.put(2, 4, 7).put(5, 1, 7);
+        s5.tourNeeds.add(7);
+        Cfg c5 = cfg();
+        Bot b5 = bot(s5, c5);
+        check(b5.tour.describe().contains("Поле мерджа не задано"), "без поля подсветку не ищем");
+        teach(s5, b5, c5, new HashSet<>(Arrays.asList(8)), 7, 8);
+        String d5 = b5.tour.describe();
+        check(d5.contains("ряд 3, столбец 5") && !d5.contains("ряд 6"), "подсвечена первая из двух одинаковых ячеек: " + d5);
     }
 
     /** Названия с карточки: категория из текста перед скобками, уровень из скобок, цепочки по уровням. */

@@ -622,6 +622,8 @@ public final class Merge {
     private boolean noBatch, healthy;
     private int autoHold, fails0, switches, gestureLogs, gen;   // способ жеста в режиме «auto» (0 — линия, >0 — с удержанием)
     private int badField, rwSame;
+    private int huntLvl, huntCap = 9;                                   // подбор под заказ: уровень (0 — нет) и самые «дальние» соединения, которые ещё разрешены
+    private final Set<Integer> protect = new HashSet<>();               // ячейки, которые нельзя соединять (игра подсветила их зелёной рамкой: предмет нужен заказу)
     private double rwX, rwY;
     private long lastSay, lastSeq = -1, nextWin, rwFirst;
 
@@ -808,10 +810,90 @@ public final class Merge {
         return null;
     }
 
+    // ----- подбор предметов под заказ -----
+    private static final double[][] HL_PTS = {{0.10, 0.10}, {0.90, 0.10}, {0.10, 0.90}, {0.90, 0.90}, {0.5, 0.08}, {0.5, 0.92}, {0.08, 0.5}, {0.92, 0.5}};
+
+    /**
+     * Ячейка подсвечена игрой: нужный заказу предмет стоит на тёмно-зелёном фоне (с галочкой). Смотрим 8 точек у краёв ячейки —
+     * там фон, а не сам предмет (зелёные предметы вроде миски с травой не мешают). На обычном поле таких точек нет совсем.
+     */
+    boolean highlighted(Frame f, Cell c) {
+        double w = c.x2 - c.x1, h = c.y2 - c.y1;
+        int k = 0;
+        for (double[] p : HL_PTS) {
+            int px = f.at(c.x1 + w * p[0], c.y1 + h * p[1]);
+            int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+            if (g > r + 25 && g > b + 15 && g >= 45 && g <= 140) k++;
+        }
+        return k >= 3;
+    }
+
+    /** Для проверки «что видит бот» в турнире: какие ячейки поля игра подсветила (предмет нужен заказу). */
+    public String highlightReport(Frame f) {
+        List<Cell> cells = cells();
+        if (cells == null) return "Поле мерджа не задано — подсветку нужных заказу предметов бот не ищет.";
+        if (f == null) return "Нет снимка экрана — подсветку нужных заказу предметов бот не ищет.";
+        StringBuilder b = new StringBuilder();
+        int n = 0;
+        for (Cell c : cells) {
+            if (c.masked || !highlighted(f, c)) continue;
+            n++;
+            if (n > 1) b.append("; ");
+            b.append("ряд ").append(c.r + 1).append(", столбец ").append(c.c + 1);
+        }
+        if (n == 0) return "Зелёной подсветки на поле нет: нет заказа, который можно сдать, либо подсветка бота не видна.";
+        return "Подсвечено зелёной рамкой (нужно заказу, бот это не соединяет): " + n + " — " + b + ".";
+    }
+
+    /** Что получится из предмета: заданный «следующий», а если не задан — предмет той же категории на уровень выше. */
+    private static MItem resultOf(MItem p, Map<String, MItem> byId) {
+        if (p.next != null && byId.containsKey(p.next)) return byId.get(p.next);
+        if (p.cat != null && p.level > 0) {
+            for (MItem o : byId.values()) if (o != p && p.cat.equals(o.cat) && o.level == p.level + 1) return o;
+        }
+        return null;
+    }
+
+    /**
+     * Чем полезно соединение этого предмета, когда заказ ждёт: 0 — получится предмет, которого на поле нет (вдруг он и нужен);
+     * 1 — получится второй экземпляр, из которого следующим соединением выйдет недостающий предмет; 2 — что получится, неизвестно;
+     * 3 — ничего нового.
+     */
+    private Map<String, Integer> huntScores(List<MItem> order, List<Det> pool) {
+        Map<String, Integer> cnt = new HashMap<>();
+        for (Det d : pool) cnt.put(d.it.id, (cnt.containsKey(d.it.id) ? cnt.get(d.it.id) : 0) + 1);
+        Map<String, MItem> byId = new HashMap<>();
+        for (MItem it : items) byId.put(it.id, it);
+        Map<String, Integer> out = new HashMap<>();
+        for (MItem p : order) {
+            MItem r = resultOf(p, byId);
+            int s;
+            if (r == null) s = 2;
+            else {
+                int c = cnt.containsKey(r.id) ? cnt.get(r.id) : 0;
+                MItem r2 = resultOf(r, byId);
+                if (c == 0) s = 0;
+                else if (c == 1 && r2 != null && !cnt.containsKey(r2.id)) s = 1;
+                else s = 3;
+            }
+            out.put(p.id, s);
+        }
+        return out;
+    }
+
     private List<Pair> plan(List<Det> pool, int limit, long now) {
         List<Pair> out = new ArrayList<>();
         List<MItem> order = order();
-        Set<Integer> used = new HashSet<>();
+        if (huntLvl > 0) {   // заказ ждёт: сначала соединения, после которых на поле появится недостающий предмет
+            final Map<String, Integer> sc = huntScores(order, pool);
+            List<MItem> l = new ArrayList<>();
+            for (MItem it : order) if (sc.get(it.id) <= huntCap) l.add(it);
+            Collections.sort(l, new Comparator<MItem>() {
+                @Override public int compare(MItem a, MItem b) { return sc.get(a.id) - sc.get(b.id); }
+            });
+            order = l;
+        }
+        Set<Integer> used = new HashSet<>(protect);
         while (out.size() < limit) {
             Pair p = pick(order, pool, used, now);
             if (p == null) break;
@@ -1461,6 +1543,8 @@ public final class Merge {
     /** tournament — режим «Турнир» вместе с мерджем: заказы сдаются при каждой возможности. */
     public void body(boolean tournament) {
         final boolean tourOn = tournament || cfg.b("mTourAlso");
+        // «Турнир» без «соединять всё»: соединяем только то, что подбирает недостающие предметы, пока заказ ждёт
+        final boolean onlyHunt = tournament && !cfg.b("mTourMerge");
         reset();
         items = load(cfg);
         cats = loadCats(cfg);
@@ -1469,17 +1553,20 @@ public final class Merge {
         Set<Integer> busy = new HashSet<>();
         int grabFail = 0, idleN = 0;
         long idleSince = 0;
-        bot.say("🧩 Мердж: запуск…" + bot.stopSummary());
+        bot.say((tournament ? "🏆 Турнир: запуск…" : "🧩 Мердж: запуск…") + bot.stopSummary());
         bot.sleep(300);
         while (bot.isRunning()) {
             if (!bot.waitIfPaused()) break;
             if (bot.guardCheck(1500)) continue;
             String why = stopWhy(null);
             if (why != null) { bot.autoStop(why); break; }
-            if (tourOn) {   // сдача заказов турнира: не пока соединения в пути — сдаваемый предмет мог быть среди них
+            boolean deliver = false;
+            if (tourOn) {   // сдача заказов важнее соединений: пока кнопка «СДАТЬ» видна, новых соединений не начинаем
                 why = bot.tour.stopWhy();
+                if (why == null && tournament) why = bot.tour.idleWhy();
                 if (why != null) { bot.autoStop(why); break; }
-                if (pend.isEmpty() && bot.tour.step(true)) continue;
+                deliver = bot.tour.offer();
+                if (deliver && pend.isEmpty() && bot.tour.step(false)) { idleSince = 0; idleN = 0; continue; }
             }
 
             Frame f = grab();
@@ -1491,6 +1578,7 @@ public final class Merge {
             grabFail = 0;
             List<Cell> cells = cells();
             resolve(f, cells);
+            if (deliver) { bot.sleep(pend.isEmpty() ? 0 : 40); continue; }   // кнопка «СДАТЬ» видна: ждём конца начатых соединений и сдаём
             busy.clear();
             for (Pend e : pend) { busy.add(e.p.src.cell.idx); busy.add(e.p.dst.cell.idx); }
             Scan sc = scan(f, cells, busy, items);
@@ -1504,7 +1592,13 @@ public final class Merge {
             if (openReady(sc)) continue;
 
             int limit = Math.max(1, Math.min(8, cfg.i("mMulti")));
-            List<Pair> ps = plan(sc.dets, limit, dev.now());
+            // заказ ждёт без кнопки: предметы, нужные заказу (зелёная рамка), не трогаем; соединяем то, что даст недостающие
+            huntLvl = tourOn ? bot.tour.huntLevel() : 0;
+            huntCap = onlyHunt && huntLvl == 1 ? 1 : 9;
+            protect.clear();
+            if (tourOn) for (Cell c : cells) if (!c.masked && highlighted(f, c)) protect.add(c.idx);
+            if (onlyHunt) limit = Math.min(limit, 2);
+            List<Pair> ps = onlyHunt && huntLvl == 0 ? new ArrayList<Pair>() : plan(sc.dets, limit, dev.now());
             int lim = cfg.i("mStopMerges");
             if (lim > 0) {   // не начинать больше, чем нужно до остановки
                 int left = lim - merges - pend.size();
@@ -1526,22 +1620,30 @@ public final class Merge {
                     bot.sleep(40);
                     continue;
                 }
-                if (idleSince == 0) idleSince = dev.now();
-                double stopMin = cfg.d("mIdleStop");
-                if (stopMin > 0 && dev.now() - idleSince >= stopMin * 60000) {
-                    bot.autoStop("нечего соединять уже " + Bot.trim(stopMin) + " мин.");
-                    break;
+                if (!tournament) {   // в турнире тишину отслеживает «mTourIdle» (заказов нет)
+                    if (idleSince == 0) idleSince = dev.now();
+                    double stopMin = cfg.d("mIdleStop");
+                    if (stopMin > 0 && dev.now() - idleSince >= stopMin * 60000) {
+                        bot.autoStop("нечего соединять уже " + Bot.trim(stopMin) + " мин.");
+                        break;
+                    }
                 }
-                say("🧩 Нечего соединять, жду… (соединений: " + merges + ")" + (sc.unknown > 0 ? "\nне опознано ячеек: " + sc.unknown : "") + bot.stopSummary(), false);
-                long idle = cfg.l("mIdle");
-                bot.sleepChecked(Math.min(idle * (1 + Math.min(idleN++, 4)), 6000));
+                if (onlyHunt) {
+                    int pts = bot.tour.points();
+                    say("🏆 Жду заказ… сдано: " + bot.stats.delivered + (pts >= 0 ? " · очки: " + pts : "") + (huntLvl > 0 ? "\nподбираю: подходящих соединений нет" : "") + bot.stopSummary(), false);
+                } else {
+                    say("🧩 Нечего соединять, жду… (соединений: " + merges + ")" + (sc.unknown > 0 ? "\nне опознано ячеек: " + sc.unknown : "") + bot.stopSummary(), false);
+                }
+                long nap = Math.min(cfg.l("mIdle") * (1 + Math.min(idleN++, 4)), 6000);
+                if (tourOn) nap = Math.min(nap, Math.max(150, cfg.l("mTourPoll")));   // кнопка «СДАТЬ» может появиться в любой момент
+                bot.sleepChecked(nap);
                 continue;
             }
             idleN = 0;
             idleSince = 0;
             StringBuilder nm = new StringBuilder();
             for (Pair q : ps) { if (nm.length() > 0) nm.append(", "); nm.append("«").append(q.it.name).append("»"); }
-            say("🧩 Соединяю " + nm + "…\nвсего: " + merges + (pend.size() > 0 ? " (в процессе " + pend.size() + ")" : "") + bot.stopSummary(), true);
+            say((huntLvl > 0 ? "🔎 Подбираю под заказ: " : "🧩 Соединяю ") + nm + "…\nвсего: " + merges + (pend.size() > 0 ? " (в процессе " + pend.size() + ")" : "") + bot.stopSummary(), true);
             launch(ps, f);
             bot.sleep(Math.max(0, rtDelay));
         }

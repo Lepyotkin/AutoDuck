@@ -27,7 +27,10 @@ public class CoreTests {
 
     interface Test { void run() throws Exception; }
 
+    static String only;   // запуск части проверок: java … CoreTests «часть названия»
+
     static void run(String name, Test t) {
+        if (only != null && !name.contains(only)) return;
         current = name;
         int f0 = fails;
         try { t.run(); }
@@ -537,14 +540,19 @@ public class CoreTests {
         b.join(3000);
         check(!b.isRunning(), "остановлен");
         check(System.currentTimeMillis() - t0 < 2000, "остановка быстрая");
-        boolean alive = false;
-        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("duckauto") && t.isAlive()) alive = true;
+        boolean alive = true;
+        for (int i = 0; i < 40 && alive; i++) {   // потоки заканчиваются сразу после остановки, но не мгновенно — даём до 2 с
+            alive = false;
+            for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("duckauto") && t.isAlive()) alive = true;
+            if (alive) Thread.sleep(50);
+        }
         check(!alive, "рабочие потоки завершились");
         eq("тест", b.lastEnd(), "причина остановки");
     }
 
     public static void main(String[] args) throws Exception {
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8"));
+        if (args.length > 0) only = args[0];
         run("Разбор цены", CoreTests::parsePrice);
         run("Настройки и JSON, импорт копии из скрипта", CoreTests::cfgAndJson);
         run("Проход кормления (все состояния уток)", CoreTests::feedPass);
@@ -587,6 +595,7 @@ public class CoreTests {
         run("Мердж: сундук с таймером", MergeTests::openTimerChest);
         run("Мердж: нажатие на сундук, режим «только открывать»", MergeTests::chestTapAndOpenOnly);
         run("Турнир: сдача заказов", MergeTests::tournament);
+        run("Турнир: подбор предметов под заказ", MergeTests::tournamentHunt);
         run("Мердж: стоп по очереди яиц", MergeTests::stopByQueue);
         run("Мердж: разбор карточки", MergeTests::parseCardTexts);
         run("Мердж: названия с карточек", MergeTests::autoNames);

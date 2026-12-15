@@ -34,8 +34,9 @@ public final class Tour {
     private final Cfg cfg;
 
     private volatile int pts = -1, goal = -1;
+    private volatile boolean btnVisible;
     private int fails;
-    private long blockUntil, nextPoll, lastOk, startAt;
+    private long blockUntil, nextPoll, lastOk, lastBtn, startAt;
     private String btnRe;
     private Pattern btnPat, anyPat;
 
@@ -53,6 +54,8 @@ public final class Tour {
         nextPoll = 0;
         startAt = dev.now();
         lastOk = startAt;
+        lastBtn = startAt;
+        btnVisible = false;
     }
 
     /** Очки на счётчике у кубка по последнему чтению; −1 — не читалось. */
@@ -117,8 +120,41 @@ public final class Tour {
 
     // ---------- сдача ----------
     /**
+     * Видна ли кнопка «СДАТЬ» (по последнему опросу; опрос не чаще «mTourPoll»). Нужна циклу мерджа: пока кнопка есть,
+     * новые соединения не начинаются — иначе сдаваемый предмет может уйти в соединение, а сдача ждать бесконечно.
+     */
+    boolean offer() {
+        long now = dev.now();
+        if (now < blockUntil) return false;
+        if (now >= nextPoll) {
+            nextPoll = now + Math.max(150, cfg.l("mTourPoll"));
+            View v = read();
+            note(v);
+            btnVisible = v.btn != null;
+            if (btnVisible) lastBtn = now;
+        }
+        return btnVisible;
+    }
+
+    /**
+     * Подбор предметов под заказ: 0 — не нужен (кнопка есть или заказ ждёт недолго, или подбор выключен);
+     * 1 — заказ ждёт, кнопки нет: соединяем так, чтобы появились недостающие предметы;
+     * 2 — ждёт слишком долго: подходящего соединения нет, можно соединять что угодно.
+     */
+    int huntLevel() {
+        if (!cfg.b("mTourHunt")) return 0;
+        long idle = dev.now() - lastBtn;
+        if (idle < (long) (Math.max(0, cfg.d("mTourHuntAfter")) * 1000)) return 0;
+        double all = cfg.d("mTourHuntAll");
+        return all > 0 && idle >= (long) (all * 1000) ? 2 : 1;
+    }
+
+    /** Сколько секунд заказ ждёт без кнопки (для статуса). */
+    long waitedSec() { return Math.max(0, (dev.now() - lastBtn) / 1000); }
+
+    /**
      * Одна проверка полосы: если есть кнопка «СДАТЬ» — нажимает и проверяет результат. true — нажимали (экран изменился).
-     * throttle — не чаще раза в «mTourPoll» мс (когда проверка встроена в цикл мерджа).
+     * throttle — не чаще раза в «mTourPoll» мс.
      */
     boolean step(boolean throttle) {
         long now = dev.now();
@@ -127,13 +163,22 @@ public final class Tour {
         nextPoll = now + Math.max(150, cfg.l("mTourPoll"));
         View v = read();
         note(v);
+        btnVisible = v.btn != null;
         if (v.btn == null) return false;
+        lastBtn = now;
 
-        // кнопка выезжает с края и подпрыгивает — нажимаем, когда она встала на место
-        bot.sleep(250);
-        View w = read();
-        note(w);
-        if (w.btn == null || Math.hypot(w.btn.cx - v.btn.cx, w.btn.cy - v.btn.cy) > 12) {
+        // кнопка выезжает с края и подпрыгивает — нажимаем, когда она встала на место (ждём до полутора секунд)
+        View w = null;
+        Item cur = v.btn;
+        for (int i = 0; i < 6 && bot.isRunning(); i++) {
+            bot.sleep(250);
+            View c = read();
+            note(c);
+            if (c.btn == null) { cur = null; break; }
+            if (Math.hypot(c.btn.cx - cur.cx, c.btn.cy - cur.cy) <= 12) { w = c; break; }
+            cur = c.btn;
+        }
+        if (w == null) {
             nextPoll = dev.now() + 150;
             return false;
         }
@@ -152,10 +197,12 @@ public final class Tour {
             if (c.btn == null) gone++; else gone = 0;
         }
         if (!ok && gone >= 2) { ok = true; how = "кнопка ушла"; }
+        btnVisible = false;
 
         if (ok) {
             fails = 0;
             lastOk = dev.now();
+            lastBtn = lastOk;
             bot.stats.delivered++;
             dev.log("tour", "сдал заказ №" + bot.stats.delivered + " (" + how + ")");
             bot.say("🏆 Сдал заказ №" + bot.stats.delivered + (pts >= 0 ? " · очки: " + pts + (goal > 0 ? "/" + goal : "") : "") + bot.stopSummary());
@@ -169,6 +216,13 @@ public final class Tour {
             bot.say("🏆 «СДАТЬ» не срабатывает — подожду и попробую снова" + bot.stopSummary());
         }
         return true;
+    }
+
+    /** Остановка, если заказов нет дольше «mTourIdle» минут; null — продолжать. */
+    String idleWhy() {
+        double m = cfg.d("mTourIdle");
+        if (m > 0 && dev.now() - lastOk >= m * 60000) return "заказов нет уже " + Bot.trim(m) + " мин.";
+        return null;
     }
 
     /** Условия остановки по очкам и по числу сдач; null — продолжать. */
@@ -215,11 +269,8 @@ public final class Tour {
                 if (windowsClosed()) continue;
             }
             if (step(false)) continue;
-            double idleMin = cfg.d("mTourIdle");
-            if (idleMin > 0 && dev.now() - lastOk >= idleMin * 60000) {
-                bot.autoStop("заказов нет уже " + Bot.trim(idleMin) + " мин.");
-                break;
-            }
+            why = idleWhy();
+            if (why != null) { bot.autoStop(why); break; }
             bot.say("🏆 Жду заказ… сдано: " + bot.stats.delivered + (pts >= 0 ? " · очки: " + pts + (goal > 0 ? "/" + goal : "") : "") + bot.stopSummary());
             bot.sleepChecked(Math.max(150, cfg.l("mTourPoll")));
         }
@@ -252,6 +303,10 @@ public final class Tour {
         b.append("\nСчёт: ");
         if (v.pts >= 0) b.append(v.pts).append("/").append(v.goal);
         else b.append("не прочитан (проверка по счёту не работает, бот ориентируется на исчезновение кнопки).");
+        b.append("\n").append(bot.merge.highlightReport(dev.frame()));
+        b.append("\nПодбор предметов под заказ: ");
+        if (cfg.b("mTourHunt")) b.append("включён — если кнопки нет ").append(Bot.trim(cfg.d("mTourHuntAfter"))).append(" с, бот соединяет так, чтобы появились недостающие предметы.");
+        else b.append("выключен.");
         return b.toString();
     }
 }

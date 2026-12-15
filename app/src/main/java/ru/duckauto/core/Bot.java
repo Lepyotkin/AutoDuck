@@ -153,7 +153,7 @@ public final class Bot {
             } else if (MERGE.equals(m)) {
                 runGuarded("merge", new Runnable() { @Override public void run() { merge.body(); } });
             } else if (TOUR.equals(m)) {
-                runGuarded("tour", new Runnable() { @Override public void run() { if (cfg.b("mTourMerge")) merge.body(true); else tour.body(); } });
+                runGuarded("tour", new Runnable() { @Override public void run() { if (tourCanMerge()) merge.body(true); else tour.body(); } });
             } else if (OPEN.equals(m)) {
                 runGuarded("open", new Runnable() { @Override public void run() { merge.openBody(); } });
             } else if (SORT.equals(m)) {
@@ -168,6 +168,26 @@ public final class Bot {
             if (running) stop("ошибка: " + t);
         }
         if (running) stop(null);
+    }
+
+    /**
+     * В «Турнире» поле используется, если включено «соединять» или «подбирать предметы под заказ» — и если поле настроено и есть снимки.
+     * Иначе бот только сдаёт заказы (это работает по тексту, без снимков).
+     */
+    private boolean tourCanMerge() {
+        if (!cfg.b("mTourMerge") && !cfg.b("mTourHunt")) return false;
+        String p = merge.problem();
+        if (p != null) {
+            dev.log("tour", "поле не используется: " + p);
+            toast("Турнир: поле мерджа не настроено — только сдаю заказы");
+            return false;
+        }
+        if (dev.frame() == null) {
+            dev.log("tour", "поле не используется: нет снимков экрана");
+            toast("Турнир: нет снимков экрана — только сдаю заказы");
+            return false;
+        }
+        return true;
     }
 
     // ---------- стоп / пауза ----------

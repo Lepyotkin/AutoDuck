@@ -263,7 +263,7 @@ public final class MainActivity extends Activity {
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
         String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»."
             
-            : Bot.TOUR.equals(mode) ? "Откройте экран мерджа с полосой заказов — бот будет нажимать «СДАТЬ»."
+            : Bot.TOUR.equals(mode) ? "Откройте экран мерджа с полосой заказов — бот будет нажимать «СДАТЬ» и подбирать недостающие предметы."
             : Bot.isMergeLike(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
             : "Откройте экран кормления уток — бот начнёт через пару секунд.";
         Toast.makeText(this, hint, Toast.LENGTH_LONG).show();
