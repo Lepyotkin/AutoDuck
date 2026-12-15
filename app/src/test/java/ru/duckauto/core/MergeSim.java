@@ -49,6 +49,8 @@ public class MergeSim extends SimDevice {
     // турнир: полоса заказов над полем — кнопка «СДАТЬ» и счёт «N/30»
     public int tourOrders;                 // сколько заказов ещё можно сдать
     public boolean tourWorks = true;       // нажатие «СДАТЬ» срабатывает
+    public String tourBtnLabel = "button СДАТЬ";   // как игра отдаёт боту кнопку (с английской подписью перед текстом)
+    private final List<Object[]> labels = new ArrayList<>();   // произвольные надписи на экране: {текст, доля x, доля y}
     public boolean tourSlide;              // кнопка сначала выезжает с правого края экрана
     public int tourPts, tourDelivered, tourBtnTaps, tourEdgeTaps;
     private boolean tourReady;
@@ -179,6 +181,12 @@ public class MergeSim extends SimDevice {
 
     private boolean btnShown() { return tourNeeds.isEmpty() ? tourReady : needCell() >= 0; }
 
+    /** Ещё одна надпись на экране (как её отдаёт игра), в долях экрана. */
+    public synchronized MergeSim label(String text, double fx, double fy) {
+        labels.add(new Object[] {text, Double.valueOf(fx), Double.valueOf(fy)});
+        return this;
+    }
+
     private double tourBtnX() { return (tourSlide && t - tourReadyAt < 500 ? 0.995 : 0.35) * w; }
 
     @Override public synchronized void tap(int x, int y, int pressMs) {
@@ -235,9 +243,13 @@ public class MergeSim extends SimDevice {
             Item c = new Item(tourPts > 0 ? tourPts + "/30" : "СТАРТ", 0.07 * w, 0.255 * h);
             if (re.matcher(c.t).find() && c.t.length() <= maxLen && (zone == null || zone.contains(c.cx, c.cy))) out.add(c);
             if (btnShown()) {
-                Item b = new Item("СДАТЬ", tourBtnX(), 0.27 * h);
+                Item b = new Item(tourBtnLabel, tourBtnX(), 0.27 * h);
                 if (re.matcher(b.t).find() && b.t.length() <= maxLen && (zone == null || zone.contains(b.cx, b.cy))) out.add(b);
             }
+        }
+        for (Object[] l : labels) {
+            Item it = new Item((String) l[0], (Double) l[1] * w, (Double) l[2] * h);
+            if (re.matcher(it.t).find() && it.t.length() <= maxLen && (zone == null || zone.contains(it.cx, it.cy))) out.add(it);
         }
         if (queueLeft >= 0) {
             Item q = new Item("СЛЕДУЮЩЕЕ ЯЙЦО И ЕЩЁ " + queueLeft, 0.6 * w, 0.79 * h);

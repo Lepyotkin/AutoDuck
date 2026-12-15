@@ -366,6 +366,88 @@ public class MergeTests {
         check(b7.lastEnd().contains("заказов нет"), "остановка по тишине заказов: " + b7.lastEnd());
     }
 
+    /** Читает полосу заказов по набору надписей: текст, доля x, доля y, текст, … (как их отдаёт игра). */
+    static Tour.View tourRead(Cfg c, Object... spec) {
+        MergeSim s = new MergeSim(7, 7);
+        for (int i = 0; i < spec.length; i += 3) s.label((String) spec[i], ((Number) spec[i + 1]).doubleValue(), ((Number) spec[i + 2]).doubleValue());
+        return bot(s, c).tour.read();
+    }
+
+    /**
+     * Надписи полосы заказов так, как их отдаёт игра: у элементов английская подпись перед текстом («button СДАТЬ»,
+     * «clan logo СТАЯ»). Раньше кнопка с такой подписью не находилась (лог пользователя: «кнопка не найдена»).
+     */
+    static void tourLabels() {
+        // 1. отбрасывание английской подписи
+        eq("СДАТЬ", Tour.bare("button СДАТЬ"), "«button СДАТЬ» → «СДАТЬ»");
+        eq("СДАТЬ", Tour.bare("СДАТЬ"), "голое «СДАТЬ» не меняется");
+        eq("СТАЯ", Tour.bare("clan logo СТАЯ"), "несколько слов подписи");
+        eq("СДАТЬ!", Tour.bare("  ui   main_button  СДАТЬ! "), "лишние пробелы и «_» в подписи");
+        eq("button", Tour.bare("button"), "единственное слово остаётся");
+        eq("Lpv94.KURKARU", Tour.bare("Lpv94.KURKARU"), "ник без пробелов не трогаем");
+        eq("ЧЕРЕЗ 03:59:12", Tour.bare("ЧЕРЕЗ 03:59:12"), "русский текст не трогаем");
+        eq("", Tour.bare(null), "null → пусто");
+
+        // 2. весь набор надписей из лога пользователя (координаты — проценты экрана)
+        Object[] real = {
+            "Lpv94.KURKARU", .11, .14, "clan logo СТАЯ", .30, .14, "wallet", .49, .14, "674.7K", .71, .14,
+            "dmd corn", .80, .14, "32", .87, .14, "dmd stars", .93, .14, "button СДАТЬ", .34, .27,
+            "Tournament resource", .38, .19, "5", .41, .18, "Egg", .33, .25, "Checkmark", .36, .23,
+            "cup icon", .11, .22, "СТАРТ", .11, .26};
+        Tour.View v = tourRead(cfg(), real);
+        check(v.btn != null && "button СДАТЬ".equals(v.btn.t), "кнопка «button СДАТЬ» найдена");
+        eq(-1, v.pts, "у кубка «СТАРТ», счёта ещё нет");
+        MergeSim sim = new MergeSim(7, 7);
+        for (int i = 0; i < real.length; i += 3) sim.label((String) real[i], ((Number) real[i + 1]).doubleValue(), ((Number) real[i + 2]).doubleValue());
+        Bot b = bot(sim, cfg());
+        String d = b.tour.describe();
+        check(d.contains("Кнопка «СДАТЬ»: найдена (34%, 27%)"), "проверка видит кнопку: " + d);
+        check(b.tour.offer(), "кнопка видна — цикл мерджа ждёт сдачи");
+
+        // 3. выражение из настроек: прежнее по умолчанию (оно уже сохранено у пользователей), своё, и такое, что ждёт подпись
+        for (String re : new String[] {"^СДАТЬ[.!]?$", "^(СДАТЬ|ОТДАТЬ)$", "^button СДАТЬ$", "СДАТЬ"}) {
+            Cfg c = cfg();
+            c.set("mTourBtn", re);
+            check(tourRead(c, real).btn != null, "выражение «" + re + "»: кнопка найдена");
+        }
+        Cfg other = cfg();
+        other.set("mTourBtn", "^(СДАТЬ|ОТДАТЬ)$");
+        check(tourRead(other, "button ОТДАТЬ", .5, .27).btn != null, "своё слово на кнопке находится");
+        check(tourRead(cfg(), "button ОТДАТЬ", .5, .27).btn == null, "по умолчанию «ОТДАТЬ» — не кнопка");
+
+        // 4. посторонние надписи кнопкой не считаются
+        check(tourRead(cfg(), "button СДАТЬ ВСЁ", .34, .27).btn == null, "«СДАТЬ ВСЁ» — другая кнопка");
+        check(tourRead(cfg(), "Tournament resource", .38, .19, "5", .41, .18, "Egg", .33, .25, "Checkmark", .36, .23).btn == null, "без кнопки — не найдена");
+        check(tourRead(cfg(), "button СДАТЬ", .34, .60).btn == null, "кнопка вне полосы заказов не считается");
+        Tour.View edge = tourRead(cfg(), "button СДАТЬ", .99, .27);
+        check(edge.btn == null && edge.all.size() == 1, "кнопка у самого края (выезжает) ещё не готова, но замечена");
+
+        // 5. счёт у кубка: целиком или с подписью; не счёт — «5», «12/30/2026»
+        Tour.View p1 = tourRead(cfg(), "5/30", .07, .255);
+        check(p1.pts == 5 && p1.goal == 30, "«5/30»: " + p1.pts + "/" + p1.goal);
+        Tour.View p2 = tourRead(cfg(), "очки 5/30", .07, .255);
+        check(p2.pts == 5 && p2.goal == 30, "«очки 5/30»: " + p2.pts + "/" + p2.goal);
+        Tour.View p3 = tourRead(cfg(), "cup score 10 / 30", .07, .255);
+        check(p3.pts == 10 && p3.goal == 30, "«cup score 10 / 30»: " + p3.pts + "/" + p3.goal);
+        eq(-1, tourRead(cfg(), "5", .41, .18, "12/30/2026", .6, .2).pts, "«5» и дата — не счёт");
+        Tour.View p4 = tourRead(cfg(), "99/100", .8, .2, "15/30", .07, .255);
+        eq(15, p4.pts, "из нескольких берётся самый левый (у кубка)");
+
+        // 6. запуск режима с настоящей подписью и с голой — обе сдают заказы
+        for (final String label : new String[] {"button СДАТЬ", "СДАТЬ"}) {
+            final MergeSim s = new MergeSim(7, 7);
+            s.tourBtnLabel = label;
+            s.tourOrders = 2;
+            s.tourStart();
+            Cfg c = cfg();
+            c.set("mTourIdle", Double.valueOf(0.05));
+            final Bot bb = bot(s, c);
+            s.at(600000, () -> bb.stop("тест: завис"));
+            bb.runSync(Bot.TOUR);
+            eq(2, s.tourDelivered, "надпись «" + label + "»: обе сдачи прошли");
+        }
+    }
+
     /**
      * Подбор под заказ: заказ ждёт без кнопки — бот сначала соединяет то, что даст недостающий предмет; предметы с зелёной рамкой
      * не трогает; сдача не голодает, даже когда соединения идут без перерыва.

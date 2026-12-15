@@ -18,9 +18,11 @@ import ru.duckauto.core.Types.Zone;
  */
 public final class Tour {
     static final String BTN = "^СДАТЬ[.!]?$";
-    private static final String PROGRESS = "^(\\d{1,5})\\s*/\\s*(\\d{1,5})$";
-    private static final Pattern PROGRESS_RE = Pattern.compile(PROGRESS);
+    /** Счёт у кубка: «5/30» — и с подписью перед числом («очки 5/30»). */
+    private static final Pattern PROGRESS_RE = Pattern.compile("(?:^|\\s)(\\d{1,5})\\s*/\\s*(\\d{1,5})$");
     private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final Pattern ANY = Pattern.compile(".+", Pattern.DOTALL);
+    private static final Pattern LATIN_WORD = Pattern.compile("^[A-Za-z][A-Za-z0-9_.\\-]*$");
 
     /** Что сейчас видно на полосе заказов. */
     public static final class View {
@@ -38,7 +40,7 @@ public final class Tour {
     private int fails;
     private long blockUntil, nextPoll, lastOk, lastBtn, startAt;
     private String btnRe;
-    private Pattern btnPat, anyPat;
+    private Pattern btnPat;
 
     Tour(Bot bot) {
         this.bot = bot;
@@ -81,7 +83,35 @@ public final class Tour {
             re = BTN;
         }
         btnRe = re;
-        anyPat = Pattern.compile("(?:" + btnPat.pattern() + ")|(?:" + PROGRESS + ")", FLAGS);
+    }
+
+    /**
+     * Игра подписывает элементы по-английски перед самим текстом: «button СДАТЬ», «clan logo СТАЯ», «cup icon».
+     * Отбрасываем такие слова в начале (последнее слово остаётся), чтобы кнопка находилась и по голому «СДАТЬ».
+     */
+    static String bare(String t) {
+        String s = t == null ? "" : t.trim();
+        for (int guard = 0; guard < 4; guard++) {
+            int sp = -1;
+            for (int i = 0; i < s.length(); i++) if (Character.isWhitespace(s.charAt(i))) { sp = i; break; }
+            if (sp <= 0 || !LATIN_WORD.matcher(s.substring(0, sp)).matches()) break;
+            String rest = s.substring(sp).trim();
+            if (rest.length() == 0) break;
+            s = rest;
+        }
+        return s;
+    }
+
+    /** Подходит ли надпись под кнопку сдачи: целиком или без английской подписи в начале. */
+    private boolean isBtn(String t) {
+        String raw = t.trim();
+        return btnPat.matcher(raw).find() || btnPat.matcher(bare(raw)).find();
+    }
+
+    /** Счёт «5/30» в надписи (целиком или после подписи); null — это не счёт. */
+    private static java.util.regex.Matcher progress(String t) {
+        java.util.regex.Matcher m = PROGRESS_RE.matcher(t.trim());
+        return m.find() ? m : null;
     }
 
     /** Читает полосу заказов: кнопку «СДАТЬ» и счёт. Кнопки вне экрана (спрятанные за краем) не считаются. */
@@ -89,20 +119,20 @@ public final class Tour {
         patterns();
         View v = new View();
         Size sz = dev.size();
-        List<Item> its = dev.scan(anyPat, 40, zonePx(), cfg.b("readGameOnly"));
+        List<Item> its = dev.scan(ANY, 60, zonePx(), cfg.b("readGameOnly"));
         if (its == null) return v;
-        for (Item it : its) {
-            v.all.add(it);
-            if (btnPat.matcher(it.t.trim()).find()) {
-                if (it.cx < sz.w * 0.03 || it.cx > sz.w * 0.97) continue;   // ещё выезжает из-за края экрана
-                if (v.btn == null || it.cx < v.btn.cx) v.btn = it;
-            }
-        }
         Item best = null;
         java.util.regex.Matcher bm = null;
         for (Item it : its) {
-            java.util.regex.Matcher m = PROGRESS_RE.matcher(it.t.trim());
-            if (!m.find()) continue;
+            if (isBtn(it.t)) {
+                v.all.add(it);
+                if (it.cx < sz.w * 0.03 || it.cx > sz.w * 0.97) continue;   // ещё выезжает из-за края экрана
+                if (v.btn == null || it.cx < v.btn.cx) v.btn = it;
+                continue;
+            }
+            java.util.regex.Matcher m = progress(it.t);
+            if (m == null) continue;
+            v.all.add(it);
             if (best == null || it.cx < best.cx) { best = it; bm = m; }
         }
         if (bm != null) {

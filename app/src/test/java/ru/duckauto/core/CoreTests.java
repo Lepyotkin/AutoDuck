@@ -595,6 +595,7 @@ public class CoreTests {
         run("Мердж: сундук с таймером", MergeTests::openTimerChest);
         run("Мердж: нажатие на сундук, режим «только открывать»", MergeTests::chestTapAndOpenOnly);
         run("Турнир: сдача заказов", MergeTests::tournament);
+        run("Турнир: надписи полосы заказов", MergeTests::tourLabels);
         run("Турнир: подбор предметов под заказ", MergeTests::tournamentHunt);
         run("Мердж: стоп по очереди яиц", MergeTests::stopByQueue);
         run("Мердж: разбор карточки", MergeTests::parseCardTexts);
