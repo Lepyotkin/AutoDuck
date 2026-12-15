@@ -1684,8 +1684,7 @@ public final class Merge {
                     }
                 }
                 if (onlyHunt) {
-                    int pts = bot.tour.points();
-                    say("🏆 Жду заказ… сдано: " + bot.stats.delivered + (pts >= 0 ? " · очки: " + pts : "") + (huntLvl > 0 ? "\nподбираю: подходящих соединений нет" : "") + bot.stopSummary(), false);
+                    say("🏆 Жду заказ… сдано: " + bot.stats.delivered + (huntLvl > 0 ? "\nподбираю: подходящих соединений нет" : "") + bot.stopSummary(), false);
                 } else {
                     say("🧩 Нечего соединять, жду… (соединений: " + merges + ")" + (sc.unknown > 0 ? "\nне опознано ячеек: " + sc.unknown : "") + bot.stopSummary(), false);
                 }

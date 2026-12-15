@@ -46,9 +46,10 @@ public class MergeSim extends SimDevice {
     public long openAnimMs = 4000;
     public boolean animNeedsTap;           // анимация открытия кончается только после нажатия на сундук посреди экрана
     public int chestTaps;
-    // турнир: полоса заказов над полем — кнопка «СДАТЬ» и счёт «N/30»
+    // турнир: полоса заказов над полем — кнопка «СДАТЬ»; у кубка счёт «N/30» (он виден только до вступления в турнир, бот его не читает)
     public int tourOrders;                 // сколько заказов ещё можно сдать
     public boolean tourWorks = true;       // нажатие «СДАТЬ» срабатывает
+    public long tourGap = 2200;            // через сколько после сдачи приходит следующий покупатель (простой режим), мс
     public String tourBtnLabel = "button СДАТЬ";   // как игра отдаёт боту кнопку (с английской подписью перед текстом)
     private final List<Object[]> labels = new ArrayList<>();   // произвольные надписи на экране: {текст, доля x, доля y}
     public boolean tourSlide;              // кнопка сначала выезжает с правого края экрана
@@ -199,7 +200,7 @@ public class MergeSim extends SimDevice {
                 tourDelivered++;
                 tourOrders--;
                 at(1500, () -> tourPts += 5);
-                at(2200, () -> { if (tourOrders > 0) { tourReady = true; tourReadyAt = t; } });
+                at(tourGap, () -> { if (tourOrders > 0) { tourReady = true; tourReadyAt = t; } });
             } else if (tourWorks) {
                 int idx = needCell();
                 if (idx >= 0) {

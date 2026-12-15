@@ -11,15 +11,13 @@ import ru.duckauto.core.Types.Zone;
 
 /**
  * Турнир. Над полем мерджа идёт полоса заказов: у стойки стоят утки-покупатели, на поле подсвечивается нужный предмет
- * (зелёная рамка с галочкой), а под уткой появляется кнопка «СДАТЬ». Нажатие забирает предмет с поля, и счёт у кубка
- * растёт («5/30», «10/30»…): за обычного покупателя +5, за покупателя с «x2» +10. Потом приходит следующий покупатель.
- * Бот находит кнопку по тексту, ждёт, пока она встанет на место (она выезжает с края экрана), нажимает и проверяет
- * по счёту или по исчезновению кнопки, что сдача прошла. Нет подходящего предмета — кнопки нет, бот просто ждёт.
+ * (зелёная рамка с галочкой), а под уткой появляется кнопка «СДАТЬ». Нажатие забирает предмет с поля, потом приходит
+ * следующий покупатель. Бот находит кнопку по тексту, ждёт, пока она встанет на место (она выезжает с края экрана),
+ * нажимает и проверяет по исчезновению кнопки, что сдача прошла. Нет подходящего предмета — кнопки нет, бот просто ждёт.
+ * Счёт у кубка не читается: он виден только до вступления в турнир, а внутри — лишь по нажатию на кубок.
  */
 public final class Tour {
     static final String BTN = "^СДАТЬ[.!]?$";
-    /** Счёт у кубка: «5/30» — и с подписью перед числом («очки 5/30»). */
-    private static final Pattern PROGRESS_RE = Pattern.compile("(?:^|\\s)(\\d{1,5})\\s*/\\s*(\\d{1,5})$");
     private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     private static final Pattern ANY = Pattern.compile(".+", Pattern.DOTALL);
     private static final Pattern LATIN_WORD = Pattern.compile("^[A-Za-z][A-Za-z0-9_.\\-]*$");
@@ -27,7 +25,6 @@ public final class Tour {
     /** Что сейчас видно на полосе заказов. */
     public static final class View {
         public Item btn;                 // кнопка «СДАТЬ» (самая левая из видимых на экране)
-        public int pts = -1, goal = -1;  // «5/30»; −1 — счёт не прочитан
         public final List<Item> all = new ArrayList<>();   // всё, что нашли в области (для проверки «что видит бот»)
     }
 
@@ -35,7 +32,6 @@ public final class Tour {
     private final Device dev;
     private final Cfg cfg;
 
-    private volatile int pts = -1, goal = -1;
     private volatile boolean btnVisible;
     private int fails;
     private long blockUntil, nextPoll, lastOk, lastBtn, startAt;
@@ -49,8 +45,6 @@ public final class Tour {
     }
 
     void reset() {
-        pts = -1;
-        goal = -1;
         fails = 0;
         blockUntil = 0;
         nextPoll = 0;
@@ -59,9 +53,6 @@ public final class Tour {
         lastBtn = startAt;
         btnVisible = false;
     }
-
-    /** Очки на счётчике у кубка по последнему чтению; −1 — не читалось. */
-    public int points() { return pts; }
 
     // ---------- чтение полосы ----------
     private Zone zonePx() {
@@ -108,44 +99,20 @@ public final class Tour {
         return btnPat.matcher(raw).find() || btnPat.matcher(bare(raw)).find();
     }
 
-    /** Счёт «5/30» в надписи (целиком или после подписи); null — это не счёт. */
-    private static java.util.regex.Matcher progress(String t) {
-        java.util.regex.Matcher m = PROGRESS_RE.matcher(t.trim());
-        return m.find() ? m : null;
-    }
-
-    /** Читает полосу заказов: кнопку «СДАТЬ» и счёт. Кнопки вне экрана (спрятанные за краем) не считаются. */
+    /** Читает полосу заказов: кнопку «СДАТЬ». Кнопки вне экрана (спрятанные за краем) не считаются. */
     public View read() {
         patterns();
         View v = new View();
         Size sz = dev.size();
         List<Item> its = dev.scan(ANY, 60, zonePx(), cfg.b("readGameOnly"));
         if (its == null) return v;
-        Item best = null;
-        java.util.regex.Matcher bm = null;
         for (Item it : its) {
-            if (isBtn(it.t)) {
-                v.all.add(it);
-                if (it.cx < sz.w * 0.03 || it.cx > sz.w * 0.97) continue;   // ещё выезжает из-за края экрана
-                if (v.btn == null || it.cx < v.btn.cx) v.btn = it;
-                continue;
-            }
-            java.util.regex.Matcher m = progress(it.t);
-            if (m == null) continue;
+            if (!isBtn(it.t)) continue;
             v.all.add(it);
-            if (best == null || it.cx < best.cx) { best = it; bm = m; }
-        }
-        if (bm != null) {
-            try {
-                v.pts = Integer.parseInt(bm.group(1));
-                v.goal = Integer.parseInt(bm.group(2));
-            } catch (NumberFormatException e) { v.pts = -1; v.goal = -1; }
+            if (it.cx < sz.w * 0.03 || it.cx > sz.w * 0.97) continue;   // ещё выезжает из-за края экрана
+            if (v.btn == null || it.cx < v.btn.cx) v.btn = it;
         }
         return v;
-    }
-
-    private void note(View v) {
-        if (v.pts >= 0) { pts = v.pts; goal = v.goal; }
     }
 
     // ---------- сдача ----------
@@ -158,9 +125,7 @@ public final class Tour {
         if (now < blockUntil) return false;
         if (now >= nextPoll) {
             nextPoll = now + Math.max(150, cfg.l("mTourPoll"));
-            View v = read();
-            note(v);
-            btnVisible = v.btn != null;
+            btnVisible = read().btn != null;
             if (btnVisible) lastBtn = now;
         }
         return btnVisible;
@@ -192,7 +157,6 @@ public final class Tour {
         if (throttle && now < nextPoll) return false;
         nextPoll = now + Math.max(150, cfg.l("mTourPoll"));
         View v = read();
-        note(v);
         btnVisible = v.btn != null;
         if (v.btn == null) return false;
         lastBtn = now;
@@ -203,7 +167,6 @@ public final class Tour {
         for (int i = 0; i < 6 && bot.isRunning(); i++) {
             bot.sleep(250);
             View c = read();
-            note(c);
             if (c.btn == null) { cur = null; break; }
             if (Math.hypot(c.btn.cx - cur.cx, c.btn.cy - cur.cy) <= 12) { w = c; break; }
             cur = c.btn;
@@ -213,29 +176,22 @@ public final class Tour {
             return false;
         }
 
-        int before = w.pts;
         dev.tap((int) Math.round(w.btn.cx), (int) Math.round(w.btn.cy), 60);
         long t0 = dev.now(), wait = Math.max(800, cfg.l("mTourWait"));
         int gone = 0;
-        boolean ok = false;
-        String how = null;
-        while (bot.isRunning() && dev.now() - t0 < wait) {
+        while (bot.isRunning() && dev.now() - t0 < wait && gone < 2) {
             bot.sleep(250);
-            View c = read();
-            note(c);
-            if (c.pts >= 0 && before >= 0 && c.pts > before) { ok = true; how = "счёт " + before + " → " + c.pts; break; }
-            if (c.btn == null) gone++; else gone = 0;
+            if (read().btn == null) gone++; else gone = 0;   // сдача прошла, если кнопка ушла (два опроса подряд)
         }
-        if (!ok && gone >= 2) { ok = true; how = "кнопка ушла"; }
         btnVisible = false;
 
-        if (ok) {
+        if (gone >= 2) {
             fails = 0;
             lastOk = dev.now();
             lastBtn = lastOk;
             bot.stats.delivered++;
-            dev.log("tour", "сдал заказ №" + bot.stats.delivered + " (" + how + ")");
-            bot.say("🏆 Сдал заказ №" + bot.stats.delivered + (pts >= 0 ? " · очки: " + pts + (goal > 0 ? "/" + goal : "") : "") + bot.stopSummary());
+            dev.log("tour", "сдал заказ №" + bot.stats.delivered);
+            bot.say("🏆 Сдал заказ №" + bot.stats.delivered + bot.stopSummary());
             return true;
         }
         fails++;
@@ -255,10 +211,8 @@ public final class Tour {
         return null;
     }
 
-    /** Условия остановки по очкам и по числу сдач; null — продолжать. */
+    /** Условие остановки по числу сдач («mTourMax»); null — продолжать. */
     String stopWhy() {
-        int g = cfg.i("mTourStop");
-        if (g > 0 && pts >= g) return "набрано очков: " + pts + " (цель " + g + ")";
         int m = cfg.i("mTourMax");
         if (m > 0 && bot.stats.delivered >= m) return "сдано заказов: " + bot.stats.delivered;
         return null;
@@ -301,7 +255,7 @@ public final class Tour {
             if (step(false)) continue;
             why = idleWhy();
             if (why != null) { bot.autoStop(why); break; }
-            bot.say("🏆 Жду заказ… сдано: " + bot.stats.delivered + (pts >= 0 ? " · очки: " + pts + (goal > 0 ? "/" + goal : "") : "") + bot.stopSummary());
+            bot.say("🏆 Жду заказ… сдано: " + bot.stats.delivered + bot.stopSummary());
             bot.sleepChecked(Math.max(150, cfg.l("mTourPoll")));
         }
     }
@@ -330,9 +284,6 @@ public final class Tour {
         b.append("\nКнопка «СДАТЬ»: ");
         if (v.btn != null) b.append("найдена (").append(Math.round(v.btn.cx / s.w * 100)).append("%, ").append(Math.round(v.btn.cy / s.h * 100)).append("%) — бот нажмёт её.");
         else b.append("не найдена (нет подходящего предмета или текст кнопки не виден боту).");
-        b.append("\nСчёт: ");
-        if (v.pts >= 0) b.append(v.pts).append("/").append(v.goal);
-        else b.append("не прочитан (проверка по счёту не работает, бот ориентируется на исчезновение кнопки).");
         b.append("\n").append(bot.merge.highlightReport(dev.frame()));
         b.append("\nПодбор предметов под заказ: ");
         if (cfg.b("mTourHunt")) b.append("включён — если кнопки нет ").append(Bot.trim(cfg.d("mTourHuntAfter"))).append(" с, бот соединяет так, чтобы появились недостающие предметы.");

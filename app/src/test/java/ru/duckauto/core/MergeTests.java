@@ -281,19 +281,19 @@ public class MergeTests {
         check(b0.merge.problemOpen() != null, "без предметов «открывать нажатием» режим не запускается");
     }
 
-    /** Турнир: «СДАТЬ» нажимается, когда кнопка встала на место; стоп по счёту, по тишине; не срабатывает — не долбим. */
+    /** Турнир: «СДАТЬ» нажимается, когда кнопка встала на место; стоп по числу сдач, по тишине; не срабатывает — не долбим. */
     static void tournament() {
-        // 1. кнопка выезжает с края экрана; стоп по счёту 20 (четыре сдачи по 5)
+        // 1. кнопка выезжает с края экрана; стоп после четырёх сдач (счёт у кубка бот не читает — он на экране только до вступления)
         final MergeSim sim = new MergeSim(7, 7);
         sim.tourOrders = 6;
         sim.tourSlide = true;
         sim.tourStart();
         Cfg c = cfg();
-        c.set("mTourStop", Double.valueOf(20));
+        c.set("mTourMax", Double.valueOf(4));
         final Bot b = bot(sim, c);
         sim.at(600000, () -> b.stop("тест: завис"));
         b.runSync(Bot.TOUR);
-        check(b.lastEnd().contains("набрано очков: 20"), "остановка по счёту: " + b.lastEnd());
+        check(b.lastEnd().contains("сдано заказов: 4"), "остановка по числу сдач: " + b.lastEnd());
         eq(4, sim.tourDelivered, "сдано четыре заказа");
         eq(4, b.stats.delivered, "в отчёте: сдано 4");
         eq(0, sim.tourEdgeTaps, "по кнопке у края экрана (пока выезжает) не нажимали");
@@ -340,6 +340,20 @@ public class MergeTests {
         Bot b5 = bot(s5, cfg());
         String d = b5.tour.describe();
         check(d.contains("СДАТЬ") && d.contains("найдена"), "описание: " + d);
+
+        // 5б. следующий покупатель приходит быстро (0,8 с): сдача засчитана, как только кнопка ушла, не дожидаясь конца ожидания
+        final MergeSim q = new MergeSim(7, 7);
+        q.tourGap = 800;
+        q.tourOrders = 3;
+        q.tourStart();
+        Cfg cq = cfg();
+        cq.set("mTourIdle", Double.valueOf(0.05));
+        final Bot bq = bot(q, cq);
+        q.at(600000, () -> bq.stop("тест: завис"));
+        bq.runSync(Bot.TOUR);
+        eq(3, q.tourDelivered, "быстрые покупатели: все три сдачи прошли");
+        eq(3, bq.stats.delivered, "и в отчёте три, без «не сработала»");
+        eq(3, q.tourBtnTaps, "по каждой кнопке нажали один раз");
 
         // 6. «Мердж» с включённой сдачей заказов: и поле доведено до конца, и заказы сданы
         final MergeSim s6 = randomBoard(61, 1, 2, 3);
@@ -396,7 +410,7 @@ public class MergeTests {
             "cup icon", .11, .22, "СТАРТ", .11, .26};
         Tour.View v = tourRead(cfg(), real);
         check(v.btn != null && "button СДАТЬ".equals(v.btn.t), "кнопка «button СДАТЬ» найдена");
-        eq(-1, v.pts, "у кубка «СТАРТ», счёта ещё нет");
+        eq(1, v.all.size(), "кнопкой считается одна надпись из четырнадцати");
         MergeSim sim = new MergeSim(7, 7);
         for (int i = 0; i < real.length; i += 3) sim.label((String) real[i], ((Number) real[i + 1]).doubleValue(), ((Number) real[i + 2]).doubleValue());
         Bot b = bot(sim, cfg());
@@ -422,16 +436,10 @@ public class MergeTests {
         Tour.View edge = tourRead(cfg(), "button СДАТЬ", .99, .27);
         check(edge.btn == null && edge.all.size() == 1, "кнопка у самого края (выезжает) ещё не готова, но замечена");
 
-        // 5. счёт у кубка: целиком или с подписью; не счёт — «5», «12/30/2026»
-        Tour.View p1 = tourRead(cfg(), "5/30", .07, .255);
-        check(p1.pts == 5 && p1.goal == 30, "«5/30»: " + p1.pts + "/" + p1.goal);
-        Tour.View p2 = tourRead(cfg(), "очки 5/30", .07, .255);
-        check(p2.pts == 5 && p2.goal == 30, "«очки 5/30»: " + p2.pts + "/" + p2.goal);
-        Tour.View p3 = tourRead(cfg(), "cup score 10 / 30", .07, .255);
-        check(p3.pts == 10 && p3.goal == 30, "«cup score 10 / 30»: " + p3.pts + "/" + p3.goal);
-        eq(-1, tourRead(cfg(), "5", .41, .18, "12/30/2026", .6, .2).pts, "«5» и дата — не счёт");
-        Tour.View p4 = tourRead(cfg(), "99/100", .8, .2, "15/30", .07, .255);
-        eq(15, p4.pts, "из нескольких берётся самый левый (у кубка)");
+        // 5. счёт у кубка («5/30», «СТАРТ») — не кнопка и бота не сбивает
+        check(tourRead(cfg(), "5/30", .07, .255, "СТАРТ", .11, .26).btn == null, "счёт и «СТАРТ» кнопкой не считаются");
+        Tour.View both = tourRead(cfg(), "5/30", .07, .255, "button СДАТЬ", .34, .27);
+        check(both.btn != null && both.all.size() == 1, "рядом со счётом кнопка находится");
 
         // 6. запуск режима с настоящей подписью и с голой — обе сдают заказы
         for (final String label : new String[] {"button СДАТЬ", "СДАТЬ"}) {
