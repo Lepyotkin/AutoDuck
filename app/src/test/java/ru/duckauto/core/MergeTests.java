@@ -517,6 +517,121 @@ public class MergeTests {
         return null;
     }
 
+    static Merge.MItem byId(Cfg c, String id) {
+        for (Merge.MItem it : Merge.load(c)) if (it.id.equals(id)) return it;
+        return null;
+    }
+
+    static int[] flat(int v) {
+        int[] s = new int[Merge.N];
+        java.util.Arrays.fill(s, v);
+        return s;
+    }
+
+    /**
+     * Одинаковое название — это ещё один вид того же предмета, где бы он ни лежал: в другой категории (перенесли руками,
+     * в старой остались пустые), под другим именем (переименовали) или добавленный раньше без запомненной карточки.
+     */
+    static void namedDedupe() {
+        // 1. предмет перенесли в другую категорию, прежняя осталась пустой — повторное названия не делает копию
+        Cfg c = cfg();
+        Merge.MItem g1 = Merge.addNamed(c, "Гроздь винограда", 1, flat(10));
+        Merge.MItem p5 = Merge.addNamed(c, "Божественный пир", 5, flat(50));
+        check(g1.cat != null && p5.cat != null && !g1.cat.equals(p5.cat), "две категории: у каждой карточки своя");
+        final String oldCat = g1.cat;
+        Merge.setCat(c, g1.id, p5.cat);                  // как сделал пользователь: «Гроздь винограда [1]» уехала в «Божественный пир»
+        eq(2, Merge.loadCats(c).size(), "категорий две (прежняя теперь пустая)");
+        Merge.MItem again = Merge.addNamed(c, "Гроздь винограда", 1, flat(11));
+        eq(g1.id, again.id, "тот же предмет, а не копия");
+        eq(2, Merge.load(c).size(), "предметов по-прежнему два");
+        eq(2, byId(c, g1.id).sigs.size(), "у предмета два вида");
+        eq(p5.cat, byId(c, g1.id).cat, "категория не изменилась — остался в «Божественный пир»");
+        eq(2, Merge.loadCats(c).size(), "новых категорий нет");
+        // прежняя пустая категория удалена — то же самое
+        Merge.removeCat(c, oldCat);
+        again = Merge.addNamed(c, "Гроздь винограда", 1, flat(12));
+        eq(g1.id, again.id, "после удаления пустой категории — тот же предмет");
+        eq(3, byId(c, g1.id).sigs.size(), "видов три");
+        eq(1, Merge.loadCats(c).size(), "категория осталась одна, пустая не воскресла");
+        eq(2, Merge.load(c).size(), "предметов всё ещё два");
+
+        // 2. регистр и пробелы в карточке не важны
+        again = Merge.addNamed(c, "  ГРОЗДЬ   винограда ", 1, flat(13));
+        eq(g1.id, again.id, "регистр и лишние пробелы не мешают");
+        eq(4, byId(c, g1.id).sigs.size(), "видов четыре");
+
+        // 3. другой уровень — другой предмет
+        Merge.MItem g2 = Merge.addNamed(c, "Гроздь винограда", 2, flat(20));
+        check(!g2.id.equals(g1.id), "другой уровень — новый предмет");
+        eq(3, Merge.load(c).size(), "предметов три");
+        eq(2, g2.level, "у нового предмета уровень 2");
+
+        // 4. переименовали предмет — находим по запомненной карточке, а не по имени
+        List<Merge.MItem> items = Merge.load(c);
+        for (Merge.MItem it : items) if (it.id.equals(g1.id)) it.name = "Виноград (мой)";
+        Merge.save(c, items);
+        again = Merge.addNamed(c, "Гроздь винограда", 1, flat(14));
+        eq(g1.id, again.id, "переименованный предмет найден по карточке");
+        eq("Виноград (мой)", byId(c, g1.id).name, "имя, данное пользователем, не затёрто");
+        eq(3, Merge.load(c).size(), "копии нет");
+
+        // 5. предмет без запомненной карточки (из старого файла настроек): имя вида «Название [N]»
+        Cfg d = cfg();
+        Merge.MItem old = Merge.addItem(d, "Яйцо любви [6]", Merge.MERGE, flat(60), null);
+        check(old.card == null, "у старого предмета карточка не запомнена");
+        again = Merge.addNamed(d, "Яйцо любви", 6, flat(61));
+        eq(old.id, again.id, "старый предмет найден по имени");
+        eq(1, Merge.load(d).size(), "копии нет");
+        eq("ЯЙЦО ЛЮБВИ|6", byId(d, old.id).card, "карточка теперь запомнена");
+        eq(6, byId(d, old.id).level, "уровень проставлен");
+        eq(0, Merge.loadCats(d).size(), "категория не создана, если предмет уже есть");
+
+        // 6. пустая клетка не принимает виды: карточка с тем же названием даёт отдельный предмет
+        Merge.MItem blank = Merge.addItem(d, "Яйцо любви [7]", Merge.EMPTY, flat(70), null);
+        again = Merge.addNamed(d, "Яйцо любви", 7, flat(71));
+        check(!again.id.equals(blank.id) && !again.empty(), "пустая клетка не принимает карточку");
+        eq(1, byId(d, blank.id).sigs.size(), "образцов у пустой клетки не прибавилось");
+        eq(again.id, Merge.findByName(Merge.load(d), "яйцо любви [7]").id, "по имени находится предмет, а не пустая клетка");
+
+        // 7. старые дубли в двух категориях — берём лежащий в категории с названием карточки (в любом порядке)
+        for (int order = 0; order < 2; order++) {
+            Cfg e = cfg();
+            Merge.Cat other = Merge.addCat(e, "Чужая");
+            Merge.Cat own = Merge.addCat(e, "Пирог");
+            Merge.MItem a, b;
+            if (order == 0) {
+                a = Merge.addItem(e, "Пирог [1]", Merge.MERGE, flat(1), other.id);
+                b = Merge.addItem(e, "Пирог [1]", Merge.MERGE, flat(2), own.id);
+            } else {
+                b = Merge.addItem(e, "Пирог [1]", Merge.MERGE, flat(2), own.id);
+                a = Merge.addItem(e, "Пирог [1]", Merge.MERGE, flat(1), other.id);
+            }
+            again = Merge.addNamed(e, "Пирог", 1, flat(3));
+            eq(b.id, again.id, "дубль: выбран предмет из категории «Пирог» (порядок " + order + ")");
+            eq(2, byId(e, b.id).sigs.size(), "вид добавлен выбранному");
+            eq(1, byId(e, a.id).sigs.size(), "второму дублю ничего не добавлено");
+            eq(2, Merge.load(e).size(), "новых предметов нет (порядок " + order + ")");
+        }
+
+        // 8. «найти по названию» для ручного именования
+        Cfg f = cfg();
+        Merge.MItem k = Merge.addItem(f, "Нефрит [5]", Merge.MERGE, flat(5), null);
+        eq(k.id, Merge.findByName(Merge.load(f), "  нефрит  [5]").id, "поиск по названию без учёта регистра и пробелов");
+        check(Merge.findByName(Merge.load(f), "Нефрит [6]") == null, "другое название не находится");
+        check(Merge.findByName(Merge.load(f), "   ") == null, "пустое название не находится");
+
+        // 9. экспорт/импорт: ключ карточки сохраняется
+        Cfg g = cfg();
+        Merge.MItem q = Merge.addNamed(g, "Яйцо любви", 4, flat(40));
+        String json = g.exportJson();
+        Cfg h = cfg();
+        h.importJson(json);
+        eq("ЯЙЦО ЛЮБВИ|4", byId(h, q.id).card, "карточка пережила экспорт и импорт");
+        again = Merge.addNamed(h, "Яйцо любви", 4, flat(41));
+        eq(q.id, again.id, "после импорта новое название — снова ещё один вид");
+        eq(1, Merge.load(h).size(), "копии после импорта нет");
+    }
+
     /** Пустые клетки не выбираются: карточка от прежней ячейки к ним не приписывается. */
     static void autoNamesSkipsEmpty() {
         MergeSim sim = new MergeSim(7, 7);

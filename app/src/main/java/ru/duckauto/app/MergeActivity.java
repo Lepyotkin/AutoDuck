@@ -772,6 +772,16 @@ public final class MergeActivity extends Activity {
                     String name = e.getText().toString().trim();
                     String cat = catOf(sp);
                     lastCat = cat;
+                    // предмет с таким названием уже есть (в любой категории) — это ещё один его вид, а не копия
+                    Merge.MItem same = Merge.findByName(Merge.load(cfg), name);
+                    if (same != null) {
+                        Merge.addSample(cfg, same.id, k.sig);
+                        savePng(sampleFile(k.sig), k.thumb);
+                        dropCand(k);
+                        Toast.makeText(MergeActivity.this, "«" + same.name + "» уже есть — добавлено как ещё один вид", Toast.LENGTH_LONG).show();
+                        render();
+                        return;
+                    }
                     Merge.MItem it = addNew(k, name.length() == 0 ? "Предмет" : name, mode, cat);
                     if (link != null) chainInsert(it.id, link);
                     render();

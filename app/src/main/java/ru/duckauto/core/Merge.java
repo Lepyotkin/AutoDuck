@@ -37,6 +37,7 @@ public final class Merge {
     // ---------- предметы ----------
     public static final class MItem {
         public String id, name, mode = MERGE, next, cat;   // cat — id категории или null
+        public String card;   // ключ карточки «НАЗВАНИЕ|уровень», по которой предмет добавлен: переживает перенос в другую категорию и переименование
         public int stopAt;
         public int level;   // уровень из названия карточки «ЯЙЦО [6]»; 0 — неизвестен
         public final List<int[]> sigs = new ArrayList<>();
@@ -62,6 +63,7 @@ public final class Merge {
             it.cat = str(m.get("cat"));
             it.stopAt = m.get("stopAt") instanceof Number ? ((Number) m.get("stopAt")).intValue() : 0;
             it.level = m.get("level") instanceof Number ? ((Number) m.get("level")).intValue() : 0;
+            it.card = str(m.get("card"));
             if (m.get("sigs") instanceof List) {
                 for (Object s : (List<Object>) m.get("sigs")) {
                     int[] a = unhex(str(s));
@@ -84,6 +86,7 @@ public final class Merge {
             m.put("cat", it.cat);
             m.put("stopAt", Double.valueOf(it.stopAt));
             if (it.level > 0) m.put("level", Double.valueOf(it.level));
+            if (it.card != null) m.put("card", it.card);
             List<Object> sg = new ArrayList<>();
             for (int[] s : it.sigs) sg.add(hex(s));
             m.put("sigs", sg);
@@ -1354,26 +1357,78 @@ public final class Merge {
         return out;
     }
 
+    private static final Pattern NAME_LEVEL = Pattern.compile("^(.*?)\\s*\\[\\s*(\\d+)\\s*\\]$");
+
+    private static String squash(String s) {
+        return s == null ? "" : s.replace('\u00A0', ' ').replaceAll("\\s+", " ").trim();
+    }
+
+    /** Ключ карточки: «НАЗВАНИЕ|уровень» (верхний регистр, пробелы по одному). */
+    static String cardKey(String category, int level) {
+        return squash(category).toUpperCase(new java.util.Locale("ru")) + "|" + level;
+    }
+
+    /** Ключ карточки предмета: запомненный при добавлении по названию, а у остальных — из имени вида «Яйцо любви [6]». */
+    static String cardKeyOf(MItem it) {
+        if (it.card != null) return it.card;
+        java.util.regex.Matcher m = NAME_LEVEL.matcher(squash(it.name));
+        if (!m.find() || squash(m.group(1)).isEmpty()) return null;
+        try { return cardKey(m.group(1), Integer.parseInt(m.group(2))); } catch (NumberFormatException e) { return null; }
+    }
+
+    /** Предмет с таким названием (без учёта регистра и лишних пробелов) в любой категории; null — нет. */
+    public static MItem findByName(List<MItem> items, String name) {
+        String n = squash(name).toLowerCase(new java.util.Locale("ru"));
+        if (n.isEmpty()) return null;
+        for (MItem it : items) if (!it.empty() && squash(it.name).toLowerCase(new java.util.Locale("ru")).equals(n)) return it;
+        return null;
+    }
+
     /**
-     * Добавляет предмет по карточке: категория = название, уровень из скобок. Если такой предмет уже есть — это ещё один его вид.
-     * Возвращает предмет (новый или прежний).
+     * Добавляет предмет по карточке: категория = название, уровень из скобок. Если такой предмет уже есть — это ещё один его вид:
+     * ищем по названию карточки среди ВСЕХ категорий (предмет могли перенести в другую или переименовать), а не только в одноимённой.
+     * Новая категория и новый предмет появляются, только если такого предмета нет нигде. Возвращает предмет (новый или прежний).
      */
     public static MItem addNamed(Cfg cfg, String category, int level, int[] sig) {
-        Cat cat = null;
-        for (Cat c : loadCats(cfg)) if (c.name.equalsIgnoreCase(category)) { cat = c; break; }
-        if (cat == null) cat = addCat(cfg, category);
+        String key = cardKey(category, level);
+        List<Cat> cats = loadCats(cfg);
+        Cat own = null;   // категория с названием карточки, если она есть
+        for (Cat c : cats) if (c.name.equalsIgnoreCase(squash(category))) { own = c; break; }
         List<MItem> items = load(cfg);
+        MItem same = null;
         for (MItem it : items) {
-            if (cat.id.equals(it.cat) && it.level == level) {
+            if (it.empty() || !key.equals(cardKeyOf(it))) continue;
+            // из нескольких одноимённых (старые дубли) берём лежащий в категории с этим названием, иначе первый
+            if (same == null || (own != null && own.id.equals(it.cat) && !own.id.equals(same.cat))) same = it;
+        }
+        if (same != null) {
+            if (sig != null) addSample(cfg, same.id, sig);
+            return remember(cfg, same.id, key, level);
+        }
+        if (own == null) own = addCat(cfg, squash(category));
+        items = load(cfg);
+        for (MItem it : items) {
+            if (own.id.equals(it.cat) && it.level == level) {   // предмет этой категории с тем же уровнем, названный вручную по-другому
                 if (sig != null) addSample(cfg, it.id, sig);
-                return it;
+                return remember(cfg, it.id, key, level);
             }
         }
-        MItem it = addItem(cfg, category + " [" + level + "]", MERGE, sig, cat.id);
-        items = load(cfg);
-        for (MItem x : items) if (x.id.equals(it.id)) { x.level = level; it = x; }
+        MItem it = addItem(cfg, squash(category) + " [" + level + "]", MERGE, sig, own.id);
+        return remember(cfg, it.id, key, level);
+    }
+
+    /** Запоминает у предмета ключ карточки (если не было) и уровень (если не задан). Возвращает свежую копию. */
+    private static MItem remember(Cfg cfg, String id, String key, int level) {
+        List<MItem> items = load(cfg);
+        MItem res = null;
+        for (MItem x : items) {
+            if (!x.id.equals(id)) continue;
+            if (x.card == null) x.card = key;
+            if (x.level <= 0) x.level = level;
+            res = x;
+        }
         save(cfg, items);
-        return it;
+        return res;
     }
 
     /** Цепочки по уровням: в каждой категории предмет уровня N → предмет уровня N+1 (если «следующий» ещё не задан вручную). Возвращает число связей. */

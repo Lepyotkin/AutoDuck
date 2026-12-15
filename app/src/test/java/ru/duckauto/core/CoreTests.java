@@ -599,6 +599,7 @@ public class CoreTests {
         run("Мердж: стоп по очереди яиц", MergeTests::stopByQueue);
         run("Мердж: разбор карточки", MergeTests::parseCardTexts);
         run("Мердж: названия с карточек", MergeTests::autoNames);
+        run("Мердж: одинаковое название — ещё один вид", MergeTests::namedDedupe);
         run("Мердж: названия — пустые клетки", MergeTests::autoNamesSkipsEmpty);
         run("Мердж: способ перетаскивания (линия / удержание)", MergeTests::dragModes);
         run("Кормление: слова «занята» настраиваются", CoreTests::busyWords);
