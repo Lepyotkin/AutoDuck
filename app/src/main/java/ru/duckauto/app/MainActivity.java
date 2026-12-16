@@ -16,7 +16,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.graphics.Color;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -36,8 +39,11 @@ public final class MainActivity extends Activity {
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private Cfg cfg;
-    private TextView tvService, tvGame, tvState, tvStats, tvCap;
-    private View btnService, btnRestricted, btnPause, btnStop, btnCapOn, btnCapOff;
+    private TextView tvService, tvGame, tvState, tvStats, tvCap, tvBadge, btnPause;
+    private View btnService, btnRestricted, btnStop, btnCapOn, btnCapOff;
+    private final java.util.Map<String, View> tiles = new java.util.HashMap<>();
+    private android.graphics.drawable.GradientDrawable heroBg;   // рамка карточки «Сейчас» меняет цвет: идёт / пауза / ждёт
+    private int heroState = -1;
     private boolean resumed;
 
     private final Runnable tick = new Runnable() {
@@ -76,20 +82,153 @@ public final class MainActivity extends Activity {
     }
 
     // ---------- построение ----------
-    private void build() {
-        LinearLayout col = Ui.screen(this, "Duck Auto", "Кормление уток, реклама и мердж  ·  сборка " + App.version(this));
+    private int dp(float v) { return Ui.dp(this, v); }
 
-        LinearLayout c1 = Ui.card(this);
-        c1.addView(Ui.text(this, "1. Служба", 13, Ui.SUB, true));
-        tvService = Ui.text(this, "", 16, Ui.TEXT, true);
-        c1.addView(tvService);
-        btnService = Ui.button(this, "Открыть настройки спецвозможностей", Ui.BLUE, new View.OnClickListener() {
+    /** Ряд «значок · название и пояснение · кнопки» внутри карточки. */
+    private LinearLayout line(View lead, TextView title, TextView sub, View... actions) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, dp(6), 0, dp(6));
+        if (lead != null) r.addView(lead);
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(title);
+        if (sub != null) mid.addView(sub);
+        r.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        for (View a : actions) r.addView(a);
+        return r;
+    }
+
+    /** Небольшая кнопка справа в ряду. */
+    private TextView side(String text, int variant, View.OnClickListener l) {
+        TextView v = Ui.button(this, text, variant, l);
+        v.setMinHeight(dp(40));
+        v.setPadding(dp(14), dp(8), dp(14), dp(8));
+        v.setTextSize(14);
+        v.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 10, 0, 0, 0));
+        return v;
+    }
+
+    private View tile(final String mode, String icon, int tint, String title, String sub) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(dp(14), dp(14), dp(14), dp(12));
+        t.setMinimumHeight(dp(116));
+        t.addView(Ui.iconBox(this, icon, tint, 42, 21, 13));
+        TextView ti = Ui.text(this, title, 15.5f, Ui.TEXT, true);
+        ti.setPadding(0, dp(10), 0, dp(1));
+        t.addView(ti);
+        t.addView(Ui.text(this, sub, 12, Ui.SUB, false));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startMode(mode); }
+        });
+        t.setLayoutParams(Ui.share(this, 4, 4, 4, 4));
+        tiles.put(mode, t);
+        return t;
+    }
+
+    /** Рамка плитки: жёлтая у режима, который запускает кнопка ▶ на панели. */
+    private void markMode() {
+        String cur = cfg.s("mode");
+        float r = dp(18);
+        for (java.util.Map.Entry<String, View> en : tiles.entrySet()) {
+            boolean on = en.getKey().equals(cur);
+            en.getValue().setBackground(Ui.ripple(Ui.shape(Ui.CARD, r, on ? Ui.BRAND : Ui.LINE, on ? dp(2) : dp(1)), r, Ui.PRESS));
+        }
+    }
+
+    private void build() {
+        LinearLayout col = Ui.page(this);
+
+        // шапка: значок, название, состояние службы
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(2), 0, dp(2), dp(8));
+        top.addView(Ui.iconBox(this, "🦆", Ui.TINT_AMBER, 48, 26, 15));
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setPadding(dp(12), 0, dp(8), 0);
+        names.addView(Ui.title(this, "Duck Auto", 22, Ui.TEXT));
+        names.addView(Ui.text(this, "сборка " + App.version(this), 12.5f, Ui.SUB, false));
+        top.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        tvBadge = Ui.pill(this, "", Ui.TINT_RED, Ui.RED_TX, 12.5f);
+        top.addView(tvBadge);
+        col.addView(top);
+
+        // «Сейчас»: что делает бот; пауза и стоп — только пока он работает
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        heroBg = Ui.gradient(Ui.HERO_1, Ui.HERO_2, dp(20), 0x26FFFFFF, Math.max(1, dp(1)));
+        hero.setBackground(heroBg);
+        hero.setPadding(dp(18), dp(16), dp(18), dp(16));
+        hero.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 4));
+        TextView now = Ui.text(this, "СЕЙЧАС", 11.5f, Ui.BRAND, true);
+        now.setLetterSpacing(0.1f);
+        hero.addView(now);
+        tvState = Ui.text(this, "", 17, Color.WHITE, true);
+        tvState.setPadding(0, dp(4), 0, 0);
+        hero.addView(tvState);
+        tvStats = Ui.text(this, "", 12.5f, 0xB8FFFFFF, false);
+        tvStats.setPadding(0, dp(6), 0, 0);
+        hero.addView(tvStats);
+        LinearLayout ctl = new LinearLayout(this);
+        ctl.setOrientation(LinearLayout.HORIZONTAL);
+        btnPause = Ui.button(this, "⏸  Пауза", Ui.AMBER, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Engine e = Engine.get();
+                if (e == null) return;
+                if (e.bot.isPaused()) e.bot.resume(); else e.bot.pause();
+            }
+        });
+        btnPause.setLayoutParams(Ui.share(this, 0, 12, 6, 0));
+        btnStop = Ui.button(this, "■  Остановить", Ui.RED, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Engine e = Engine.get();
+                if (e != null) e.bot.stop("остановлено вами");
+            }
+        });
+        btnStop.setLayoutParams(Ui.share(this, 6, 12, 0, 0));
+        ctl.addView(btnPause);
+        ctl.addView(btnStop);
+        hero.addView(ctl);
+        col.addView(hero);
+
+        // режимы
+        col.addView(Ui.label(this, "Запуск"));
+        String[][] modes = {
+            {Bot.FEED, "🍽", "Кормление", "Утки по списку", "3A2F12"},
+            {Bot.ADS, "📺", "Реклама", "Награды за просмотр", "1D2B4D"},
+            {Bot.MERGE, "🧩", "Мердж", "Соединять предметы", "16352A"},
+            {Bot.TOUR, "🏆", "Турнир", "Сдавать заказы", "3D2716"},
+            {Bot.OPEN, "🎁", "Открывать", "Только сундуки", "3A1D31"},
+            {Bot.SORT, "🧹", "Порядок", "Упорядочить поле", "2A2548"},
+        };
+        for (int i = 0; i < modes.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, -4, 0, -4, 0));
+            for (int k = i; k < i + 2; k++) {
+                String[] m = modes[k];
+                row.addView(tile(m[0], m[1], 0xFF000000 | Integer.parseInt(m[4], 16), m[2], m[3]));
+            }
+            col.addView(row);
+        }
+
+        // подготовка: служба, игра, захват экрана
+        col.addView(Ui.label(this, "Подготовка"));
+        LinearLayout prep = Ui.card(this);
+        prep.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        tvService = Ui.text(this, "", 12.5f, Ui.SUB, false);
+        btnService = side("Включить", Ui.GREEN, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
                 catch (RuntimeException e) { Toast.makeText(MainActivity.this, "Откройте: Настройки → Спецвозможности", Toast.LENGTH_LONG).show(); }
             }
         });
-        c1.addView(btnService);
+        prep.addView(line(null, Ui.text(this, "Служба спецвозможностей", 15.5f, Ui.TEXT, true), tvService, btnService));
         btnRestricted = Ui.button(this, "Переключатель серый? Что делать", Ui.GRAY, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 new AlertDialog.Builder(MainActivity.this)
@@ -106,42 +245,39 @@ public final class MainActivity extends Activity {
                     .show();
             }
         });
-        c1.addView(btnRestricted);
-        col.addView(c1);
+        prep.addView(btnRestricted);
+        prep.addView(Ui.divider(this));
 
-        LinearLayout c2 = Ui.card(this);
-        c2.addView(Ui.text(this, "2. Игра", 13, Ui.SUB, true));
-        tvGame = Ui.text(this, "", 16, Ui.TEXT, true);
-        c2.addView(tvGame);
-        c2.addView(Ui.button(this, "Выбрать игру", Ui.GRAY, new View.OnClickListener() {
+        tvGame = Ui.text(this, "", 12.5f, Ui.SUB, false);
+        prep.addView(line(null, Ui.text(this, "Игра", 15.5f, Ui.TEXT, true), tvGame, side("Выбрать", Ui.GRAY, new View.OnClickListener() {
             @Override public void onClick(View v) { pickGame(); }
-        }));
-        col.addView(c2);
+        })));
+        prep.addView(Ui.divider(this));
 
-        LinearLayout c3 = Ui.card(this);
-        c3.addView(Ui.text(this, "3. Запуск", 13, Ui.SUB, true));
-        c3.addView(Ui.button(this, "🍽  Кормление", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.FEED); }
-        }));
-        c3.addView(Ui.button(this, "📺  Реклама", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.ADS); }
-        }));
-        c3.addView(Ui.button(this, "🧩  Мердж", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.MERGE); }
-        }));
-        c3.addView(Ui.button(this, "🎁  Только открывать (без соединений)", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.OPEN); }
-        }));
-        c3.addView(Ui.button(this, "🏆  Турнир: сдавать заказы", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.TOUR); }
-        }));
-        c3.addView(Ui.button(this, "🧹  Упорядочить поле мерджа", Ui.GREEN, new View.OnClickListener() {
-            @Override public void onClick(View v) { startMode(Bot.SORT); }
-        }));
-        c3.addView(Ui.button(this, "🧩  Настроить мердж: поле и предметы", Ui.BLUE, new View.OnClickListener() {
+        tvCap = Ui.text(this, "", 12.5f, Ui.SUB, false);
+        btnCapOn = side("Включить", Ui.BLUE, new View.OnClickListener() {
+            @Override public void onClick(View v) { askCapture(); }
+        });
+        btnCapOff = side("Выключить", Ui.GRAY, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startService(new Intent(MainActivity.this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
+            }
+        });
+        prep.addView(line(null, Ui.text(this, "Захват экрана", 15.5f, Ui.TEXT, true), tvCap, btnCapOn, btnCapOff));
+        col.addView(prep);
+
+        // остальное
+        col.addView(Ui.label(this, "Ещё"));
+        LinearLayout r1 = Ui.pair(this);
+        r1.addView(Ui.half(this, "🧩  Настроить мердж", Ui.BLUE, new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, MergeActivity.class)); }
         }));
-        c3.addView(Ui.button(this, "🔲  Показать панель", Ui.GRAY, new View.OnClickListener() {
+        r1.addView(Ui.half(this, "⚙  Настройки", Ui.BLUE, new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
+        }));
+        col.addView(r1);
+        LinearLayout r2 = Ui.pair(this);
+        r2.addView(Ui.half(this, "🔲  Показать панель", Ui.GRAY, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Engine e = Engine.get();
                 if (e == null) { Ui.info(MainActivity.this, "Служба выключена", "Сначала включите службу «Duck Auto» в спецвозможностях."); return; }
@@ -149,71 +285,37 @@ public final class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "Панель вернулась на место", Toast.LENGTH_SHORT).show();
             }
         }));
-        tvState = Ui.text(this, "", 13.5f, Ui.TEXT, false);
-        tvState.setPadding(0, Ui.dp(this, 8), 0, 0);
-        c3.addView(tvState);
-        btnPause = Ui.button(this, "⏸ Пауза / ▶ Продолжить", Ui.AMBER, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Engine e = Engine.get();
-                if (e == null) return;
-                if (e.bot.isPaused()) e.bot.resume(); else e.bot.pause();
-            }
-        });
-        btnStop = Ui.button(this, "■ Остановить", Ui.RED, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Engine e = Engine.get();
-                if (e != null) e.bot.stop("остановлено вами");
-            }
-        });
-        c3.addView(btnPause);
-        c3.addView(btnStop);
-        tvStats = Ui.text(this, "", 13, Ui.SUB, false);
-        tvStats.setPadding(0, Ui.dp(this, 6), 0, 0);
-        c3.addView(tvStats);
-        col.addView(c3);
-
-        LinearLayout c4 = Ui.card(this);
-        c4.addView(Ui.text(this, "Снимки экрана (для мерджа и проверки смены карточки)", 13, Ui.SUB, true));
-        tvCap = Ui.text(this, "", 14, Ui.TEXT, false);
-        c4.addView(tvCap);
-        btnCapOn = Ui.button(this, "Разрешить захват экрана", Ui.BLUE, new View.OnClickListener() {
-            @Override public void onClick(View v) { askCapture(); }
-        });
-        btnCapOff = Ui.button(this, "Выключить захват экрана", Ui.GRAY, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startService(new Intent(MainActivity.this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
-            }
-        });
-        c4.addView(btnCapOn);
-        c4.addView(btnCapOff);
-        col.addView(c4);
-
-        LinearLayout c5 = Ui.card(this);
-        c5.addView(Ui.button(this, "⚙  Настройки", Ui.BLUE, new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
-        }));
-        c5.addView(Ui.button(this, "📋  Журнал", Ui.GRAY, new View.OnClickListener() {
+        r2.addView(Ui.half(this, "📋  Журнал", Ui.GRAY, new View.OnClickListener() {
             @Override public void onClick(View v) { showLog(); }
         }));
-        col.addView(c5);
+        col.addView(r2);
     }
 
     // ---------- обновление ----------
     private void refresh() {
         Engine e = Engine.get();
         boolean on = e != null && DuckService.instance != null;
-        tvService.setText(on ? "✔ Служба включена" : "✖ Служба выключена");
-        tvService.setTextColor(on ? Ui.GREEN : Ui.RED);
+        tvBadge.setText(on ? "●  Служба вкл." : "●  Служба выкл.");
+        tvBadge.setTextColor(on ? Ui.GREEN_TX : Ui.RED_TX);
+        tvBadge.setBackground(Ui.round(on ? Ui.TINT_GREEN : Ui.TINT_RED, Ui.dp(this, 100)));
+        tvService.setText(on ? "Включена — бот может нажимать за вас" : "Выключена — включите «Duck Auto» в спецвозможностях");
+        tvService.setTextColor(on ? Ui.GREEN_TX : Ui.RED_TX);
         btnService.setVisibility(on ? View.GONE : View.VISIBLE);
         btnRestricted.setVisibility(on || Build.VERSION.SDK_INT < 33 ? View.GONE : View.VISIBLE);
 
         String game = cfg.s("gameName"), pkg = cfg.s("gamePkg");
-        tvGame.setText(pkg == null ? "Не выбрана (бот работает с тем, что на экране)" : (game != null ? game : pkg));
+        tvGame.setText(pkg == null ? "Не выбрана — бот работает с тем, что на экране" : (game != null ? game : pkg));
 
         boolean run = e != null && e.bot.isRunning();
+        int hs = !run ? 0 : e.bot.isPaused() ? 2 : 1;
+        if (hs != heroState) {
+            heroState = hs;
+            heroBg.setStroke(hs == 0 ? Math.max(1, dp(1)) : dp(2), hs == 0 ? 0x26FFFFFF : hs == 1 ? Ui.RUN : Ui.BRAND);
+        }
         btnPause.setVisibility(run ? View.VISIBLE : View.GONE);
         btnStop.setVisibility(run ? View.VISIBLE : View.GONE);
         if (e != null) {
+            btnPause.setText(e.bot.isPaused() ? "▶  Продолжить" : "⏸  Пауза");
             String st = e.bot.status();
             tvState.setText(st.length() == 0 ? "Готов к запуску" : st);
             Bot.Stats s = e.bot.stats;
@@ -230,11 +332,13 @@ public final class MainActivity extends Activity {
             tvState.setText("Включите службу, чтобы запускать бота");
             tvStats.setText("");
         }
+        markMode();
 
         boolean cap = Capture.isOn();
-        if (cap) tvCap.setText("✔ Захват включён: мердж работает на полной скорости, а в кормлении бот после свайпа ждёт ровно столько, сколько нужно, и видит конец списка.");
-        else if (Build.VERSION.SDK_INT >= 30) tvCap.setText("Захват не включён. Бот использует снимки через спецвозможности — это работает, но медленнее (для мерджа лучше включить захват).");
-        else tvCap.setText("Без захвата экрана мердж не работает, а кормление после свайпа ждёт фиксированное время и не видит конец списка уток.");
+        tvCap.setTextColor(cap ? Ui.GREEN_TX : Ui.SUB);
+        if (cap) tvCap.setText("Включён — мердж на полной скорости, кормление видит конец списка");
+        else if (Build.VERSION.SDK_INT >= 30) tvCap.setText("Не включён — снимки через спецвозможности, медленнее. Для мерджа лучше включить");
+        else tvCap.setText("Без захвата мердж не работает, а кормление ждёт фиксированное время и не видит конец списка");
         btnCapOn.setVisibility(cap ? View.GONE : View.VISIBLE);
         btnCapOff.setVisibility(cap ? View.VISIBLE : View.GONE);
     }

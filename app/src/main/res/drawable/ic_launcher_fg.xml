@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.8"
+        android:scaleY="0.8">
+        <path
+            android:fillColor="#FFC62B"
+            android:pathData="M29,60 C23,56 19,49 18,43 C24,45 31,48 36,53 Z" />
+        <path
+            android:fillColor="#FFC62B"
+            android:pathData="M26,64 a25,17 0 1,0 50,0 a25,17 0 1,0 -50,0 Z" />
+        <path
+            android:fillColor="#FFC62B"
+            android:pathData="M48.5,40 a14.5,14.5 0 1,0 29,0 a14.5,14.5 0 1,0 -29,0 Z" />
+        <path
+            android:fillColor="#F29D00"
+            android:pathData="M36,63 C38,56 47,54 56,58 C62,61 62,69 52,72 C43,74 34,70 36,63 Z" />
+        <path
+            android:fillColor="#FF7A1A"
+            android:pathData="M75,37 C81,35 87,37 90,41 C87,45.5 81,46.5 75,45 C76.5,42.5 76.5,39.5 75,37 Z" />
+        <path
+            android:fillColor="#1D2433"
+            android:pathData="M64.4,36 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M67,35.1 a0.9,0.9 0 1,0 1.8,0 a0.9,0.9 0 1,0 -1.8,0 Z" />
+        <path
+            android:fillColor="#FF9A7A"
+            android:pathData="M62.5,44 a3,2 0 1,0 6,0 a3,2 0 1,0 -6,0 Z" />
+    </group>
+    <path
+        android:fillColor="#3F8CEB"
+        android:pathData="M-32,77 C-27,73.8 -21,73.8 -16,77 C-11,80.2 -5,80.2 0,77 C5,73.8 11,73.8 16,77 C21,80.2 27,80.2 32,77 C37,73.8 43,73.8 48,77 C53,80.2 59,80.2 64,77 C69,73.8 75,73.8 80,77 C85,80.2 91,80.2 96,77 C101,73.8 107,73.8 112,77 C117,80.2 123,80.2 128,77 L128,114 L-32,114 Z" />
+    <path
+        android:fillColor="#7DB8F7"
+        android:pathData="M-16,84 C-11,80.8 -5,80.8 0,84 C5,87.2 11,87.2 16,84 C21,80.8 27,80.8 32,84 C37,87.2 43,87.2 48,84 C53,80.8 59,80.8 64,84 C69,87.2 75,87.2 80,84 C85,80.8 91,80.8 96,84 C101,87.2 107,87.2 112,84 C117,80.8 123,80.8 128,84 C133,87.2 139,87.2 144,84 L144,114 L-16,114 Z" />
+</vector>

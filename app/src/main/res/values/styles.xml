@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тема приложения: тёмная; цвета экранов собираются кодом (Ui.java), здесь — фон окна, выключатели и диалоги -->
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E121B</item>
+        <item name="android:colorAccent">#8DB4FF</item>
+        <item name="android:colorControlActivated">#3DD68C</item>
+        <item name="android:alertDialogTheme">@style/AppDialog</item>
+    </style>
+
+    <!-- Диалоги: тёмная скруглённая карточка -->
+    <style name="AppDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:colorAccent">#8DB4FF</item>
+        <item name="android:colorControlActivated">#3DD68C</item>
+    </style>
+</resources>

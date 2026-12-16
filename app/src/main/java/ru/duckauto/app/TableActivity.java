@@ -47,7 +47,7 @@ public final class TableActivity extends Activity {
         while (col.getChildCount() > 2) col.removeViewAt(2);
         for (final String rarity : Cfg.RARITIES) {
             LinearLayout card = Ui.card(this);
-            card.addView(Ui.text(this, rarityName(rarity), 15, Ui.TEXT, true));
+            card.addView(Ui.text(this, rarityName(rarity), 16.5f, Ui.TEXT, true));
             List<String> keys = cfg.tableLevels(table, rarity);
             for (final String k : keys) {
                 final boolean def = "default".equals(k);
@@ -55,10 +55,10 @@ public final class TableActivity extends Activity {
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+                row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
                 row.addView(Ui.text(this, def ? "Остальные уровни" : "Уровень " + k, 15, Ui.TEXT, false),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                row.addView(Ui.text(this, Ui.trim(v), 16, Ui.BLUE, true));
+                row.addView(Ui.pill(this, Ui.trim(v), Ui.TINT_BLUE, Ui.BLUE, 15));
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View x) { edit(rarity, k, v, def); }
                 });
@@ -68,6 +68,7 @@ public final class TableActivity extends Activity {
                     });
                 }
                 card.addView(Ui.divider(this));
+                row.setBackground(Ui.ripple(Ui.round(0x00000000, Ui.dp(this, 10)), Ui.dp(this, 10), Ui.PRESS));
                 card.addView(row);
             }
             card.addView(Ui.divider(this));

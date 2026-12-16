@@ -80,7 +80,7 @@ public final class MergeActivity extends Activity {
 
         // 1. поле
         LinearLayout c1 = Ui.card(this);
-        c1.addView(Ui.text(this, "1. Поле", 13, Ui.SUB, true));
+        c1.addView(Ui.head(this, "1. Поле"));
         Zone z = cfg.zone("mRegion");
         c1.addView(Ui.text(this, z == null ? "Не задано" : "Область: " + Math.round(z.x1 * 100) + "–" + Math.round(z.x2 * 100) + "% × " +
             Math.round(z.y1 * 100) + "–" + Math.round(z.y2 * 100) + "%, сетка " + cfg.i("mCols") + " × " + cfg.i("mRows"), 15.5f, Ui.TEXT, false));
@@ -90,8 +90,7 @@ public final class MergeActivity extends Activity {
         if (z != null) c1.addView(Ui.button(this, "📐  Подправить поле стрелками, по пикселям", Ui.BLUE, new View.OnClickListener() {
             @Override public void onClick(View v) { pickField(true); }
         }));
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row = Ui.pair(this);
         row.addView(half("Столбцов: " + cfg.i("mCols"), new View.OnClickListener() {
             @Override public void onClick(View v) { number("mCols", "Столбцов в сетке", "Сколько ячеек по горизонтали", 1, 30); }
         }));
@@ -111,7 +110,7 @@ public final class MergeActivity extends Activity {
         int n = 0, sm = 0;
         for (Merge.MItem it : items) { if (it.empty()) continue; n++; if (Merge.canMerge(it, cats)) sm++; }
         LinearLayout c2 = Ui.card(this);
-        c2.addView(Ui.text(this, "2. Предметы", 13, Ui.SUB, true));
+        c2.addView(Ui.head(this, "2. Предметы"));
         c2.addView(Ui.text(this, n == 0 ? "Пока нет ни одного. Нажмите «Снять поле» — бот найдёт все виды предметов на экране." :
             "Видов: " + n + ", соединяются: " + sm + ", категорий: " + cats.size() + ". Порядок — приоритет: категории сверху вниз, внутри категории — по списку.", 14, Ui.TEXT, false));
         c2.addView(Ui.button(this, "📷  Снять поле и найти предметы", Ui.GREEN, new View.OnClickListener() {
@@ -124,8 +123,7 @@ public final class MergeActivity extends Activity {
             @Override public void onClick(View v) { probeCard(); }
         }));
         c2.addView(Ui.text(this, "Автоназвание: бот нажимает по разу на каждый неопознанный вид, читает «НАЗВАНИЕ [уровень]» внизу экрана и сам создаёт категории (по названию), предметы и цепочки по уровням. Сначала нажмите «Проба» и убедитесь, что текст карточки читается.", 12.5f, Ui.SUB, false));
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row2 = Ui.pair(this);
         row2.addView(half("🗂 Категории", new View.OnClickListener() {
             @Override public void onClick(View v) { categoriesDialog(); }
         }));
@@ -141,7 +139,7 @@ public final class MergeActivity extends Activity {
         final Merge.MItem target = e != null && e.target != null ? find(e.target) : null;
         if (cands != null && !cands.isEmpty()) {
             LinearLayout c3 = Ui.card(this);
-            c3.addView(Ui.text(this, "Найдено на поле — что это?", 13, Ui.SUB, true));
+            c3.addView(Ui.head(this, "Найдено на поле — что это?"));
             if (target != null) {
                 c3.addView(Ui.text(this, "Добавляем виды для «" + target.name + "»: «К «" + target.name + "»» добавит находку одним нажатием.", 13.5f, Ui.TEXT, true));
                 c3.addView(Ui.button(this, "Закончить добавление видов", Ui.GRAY, new View.OnClickListener() {
@@ -167,7 +165,7 @@ public final class MergeActivity extends Activity {
 
         if (!items.isEmpty()) {
             LinearLayout c4 = Ui.card(this);
-            c4.addView(Ui.text(this, "Список предметов", 13, Ui.SUB, true));
+            c4.addView(Ui.head(this, "Список предметов"));
             c4.addView(Ui.text(this, "Нажмите на «соединять / не трогать», чтобы переключить. Предметы с таймером (сундук) — «не трогать»; а как он выглядит без таймера, добавьте отдельным предметом «открывать нажатием»: бот сам нажмёт на него, когда таймер выйдет. ↑↓ меняют приоритет внутри категории, ✎ — все настройки предмета.", 12.5f, Ui.SUB, false));
             List<Merge.MItem> sorted = Merge.sorted(items, cats);
             int i = 0;
@@ -176,7 +174,14 @@ public final class MergeActivity extends Activity {
                 int j = i;
                 while (j < sorted.size() && same(catKey(sorted.get(j), cats), key)) j++;
                 if (key != null || !cats.isEmpty()) c4.addView(catHeader(key, cats));
-                for (int k = i; k < j; k++) c4.addView(itemRow(sorted.get(k), k > i, k < j - 1, cats));
+                for (int k = i; k < j; k++) {
+                    if (k > i) {
+                        View dv = Ui.divider(this);
+                        dv.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, 1, 0, 0, 0, 0));
+                        c4.addView(dv);
+                    }
+                    c4.addView(itemRow(sorted.get(k), k > i, k < j - 1, cats));
+                }
                 i = j;
             }
             col.addView(c4);
@@ -184,7 +189,7 @@ public final class MergeActivity extends Activity {
 
         // 3. проверка и запуск
         LinearLayout c5 = Ui.card(this);
-        c5.addView(Ui.text(this, "3. Проверка и запуск", 13, Ui.SUB, true));
+        c5.addView(Ui.head(this, "3. Проверка и запуск"));
         c5.addView(Ui.button(this, "🔍  Что видит бот сейчас", Ui.GRAY, new View.OnClickListener() {
             @Override public void onClick(View v) { checkField(); }
         }));
@@ -215,20 +220,11 @@ public final class MergeActivity extends Activity {
     }
 
     private TextView half(String t, View.OnClickListener l) {
-        TextView v = Ui.button(this, t, Ui.GRAY, l);
-        v.setLayoutParams(Ui.lp(this, 0, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 4, 4));
-        ((LinearLayout.LayoutParams) v.getLayoutParams()).weight = 1;
-        return v;
+        return Ui.half(this, t, Ui.GRAY, l);
     }
 
     private TextView small(String t, int bg, View.OnClickListener l) {
-        TextView v = Ui.text(this, t, 15, Color.WHITE, true);
-        v.setGravity(Gravity.CENTER);
-        v.setBackground(Ui.round(bg, Ui.dp(this, 8)));
-        v.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
-        v.setOnClickListener(l);
-        v.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 3, 0, 0, 0));
-        return v;
+        return Ui.mini(this, t, bg, l);
     }
 
     // ---------- списки с миниатюрами ----------
@@ -253,7 +249,8 @@ public final class MergeActivity extends Activity {
     private ImageView miniThumb(Bitmap b, int dp) {
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setBackgroundColor(0xFF2A2A33);
+        iv.setBackground(Ui.round(Ui.BG, Ui.dp(this, Math.max(6, dp / 5))));
+        iv.setClipToOutline(true);
         iv.setImageBitmap(b);
         iv.setLayoutParams(Ui.lp(this, Ui.dp(this, dp), Ui.dp(this, dp), 0, 0, 4, 0));
         return iv;
@@ -340,9 +337,10 @@ public final class MergeActivity extends Activity {
     private ImageView thumbView(Bitmap bmp) {
         ImageView iv = new ImageView(this);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setBackgroundColor(0xFF2A2A33);
+        iv.setBackground(Ui.round(Ui.BG, Ui.dp(this, 12)));
+        iv.setClipToOutline(true);
         if (bmp != null) iv.setImageBitmap(bmp);
-        iv.setLayoutParams(Ui.lp(this, Ui.dp(this, 56), Ui.dp(this, 56), 0, 0, 10, 0));
+        iv.setLayoutParams(Ui.lp(this, Ui.dp(this, 56), Ui.dp(this, 56), 0, 0, 12, 0));
         return iv;
     }
 
@@ -371,10 +369,13 @@ public final class MergeActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
         Merge.Cat c = findCat(cats, key);
+        boolean off = c != null && !c.merge;
+        r.setBackground(Ui.round(c == null ? Ui.BAND_GRAY : off ? Ui.BAND_RED : Ui.BAND_BLUE, Ui.dp(this, 12)));
+        r.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
+        r.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 12, 0, 4));
         String name = c == null ? "Без категории" : c.name + (c.merge ? "" : " — не соединять");
-        TextView t = Ui.text(this, "▸ " + name, 14, c != null && !c.merge ? Ui.RED : Ui.BLUE, true);
+        TextView t = Ui.text(this, name, 14.5f, c == null ? Ui.SUB : off ? Ui.RED_TX : Ui.BLUE, true);
         r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (c != null) {
             r.addView(small("↑", Ui.GRAY, new View.OnClickListener() {
@@ -394,7 +395,7 @@ public final class MergeActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        r.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         r.addView(thumbView(loadThumb(it)));
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
@@ -406,7 +407,7 @@ public final class MergeActivity extends Activity {
         } else {
             boolean on = it.merges();
             String label = it.opens() ? "● открывать нажатием" : on ? (c != null && !c.merge ? "● соединять (но категория выключена)" : "● соединять") : "○ не трогать";
-            mode = Ui.text(this, label, 13.5f, it.opens() || (on && (c == null || c.merge)) ? Ui.GREEN : Ui.SUB, true);
+            mode = Ui.text(this, label, 13.5f, it.opens() || (on && (c == null || c.merge)) ? Ui.GREEN_TX : Ui.SUB, true);
             mode.setPadding(0, Ui.dp(this, 3), Ui.dp(this, 12), Ui.dp(this, 3));
             mode.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {

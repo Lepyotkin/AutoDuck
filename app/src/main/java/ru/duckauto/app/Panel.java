@@ -68,6 +68,14 @@ final class Panel {
         return g;
     }
 
+    /** Корпус панели: тёмное стекло с тонкой рамкой; при работе рамка зелёная, на паузе жёлтая. */
+    private GradientDrawable panelBg(boolean run, boolean pause) {
+        GradientDrawable g = round(0xEB151A26, dp(16));
+        if (run) g.setStroke(dp(2), pause ? 0xFFFFC62B : 0xFF3DD68C);
+        else g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        return g;
+    }
+
     private TextView button(String text, int bg, View.OnClickListener l) {
         TextView v = new TextView(svc);
         v.setText(text);
@@ -77,7 +85,7 @@ final class Panel {
         v.setMinWidth(dp(38));
         v.setMinHeight(dp(36));
         v.setPadding(dp(6), dp(3), dp(6), dp(3));
-        v.setBackground(round(bg, dp(10)));
+        v.setBackground(Ui.ripple(round(bg, dp(12)), dp(12), 0x33FFFFFF));
         v.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         p.setMargins(dp(2), dp(2), dp(2), dp(2));
@@ -96,15 +104,15 @@ final class Panel {
         root = new LinearLayout(svc);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(4), dp(4), dp(4), dp(4));
-        root.setBackground(round(0xE61C1B22, dp(14)));
+        root.setBackground(panelBg(false, false));
         root.setAlpha((float) Math.max(0.3, Math.min(1.0, cfg.d("panelAlpha"))));
 
         row = new LinearLayout(svc);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
-        handle = button("⋮⋮", 0xFF3A3947, null);
-        bMode = button(MODE_ICONS[modeIndex()], 0xFF3A3947, new View.OnClickListener() {
+        handle = button("⋮⋮", 0xFF2B3347, null);
+        bMode = button(MODE_ICONS[modeIndex()], 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (bot.isRunning()) { bot.dev.toast("Сначала остановите ■"); return; }
                 int i = (modeIndex() + 1) % MODES.length;
@@ -113,29 +121,29 @@ final class Panel {
                 status.setText(Bot.modeName(MODES[i]) + ": нажмите ▶");
             }
         });
-        bSnap = button("📷 Снять поле", 0xFF3A3947, new View.OnClickListener() {
+        bSnap = button("📷 Снять поле", 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) { snapField(false); }
         });
-        bName = button("🏷 Названия", 0xFF3A3947, new View.OnClickListener() {
+        bName = button("🏷 Названия", 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) { snapField(true); }
         });
-        bPlay = button("▶", 0xFF2E7D32, new View.OnClickListener() {
+        bPlay = button("▶", 0xFF1F9D55, new View.OnClickListener() {
             @Override public void onClick(View v) { onPlay(); }
         });
-        bStop = button("■", 0xFFC62828, new View.OnClickListener() {
+        bStop = button("■", 0xFFD64545, new View.OnClickListener() {
             @Override public void onClick(View v) { bot.stop("остановлено вами"); }
         });
-        bMenu = button("☰", 0xFF3A3947, new View.OnClickListener() {
+        bMenu = button("☰", 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Engine e = Engine.get();
                 if (e != null) e.openApp();
             }
         });
-        bMin = button("◂", 0xFF3A3947, new View.OnClickListener() {
+        bMin = button("◂", 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) { collapse(); }
         });
         bMin.setMinWidth(dp(34));
-        bClose = button("✕", 0xFF6A2B2B, new View.OnClickListener() {
+        bClose = button("✕", 0xFF4A2B33, new View.OnClickListener() {
             @Override public void onClick(View v) { close(); }
         });
         bClose.setMinWidth(dp(34));
@@ -160,7 +168,7 @@ final class Panel {
 
         status = new TextView(svc);
         status.setTextSize(11.5f);
-        status.setTextColor(0xFFE6E6E6);
+        status.setTextColor(0xFFCDD3E2);
         status.setMaxLines(5);
         status.setPadding(dp(6), dp(2), dp(6), dp(4));
         status.setMaxWidth(dp(250));
@@ -439,19 +447,18 @@ final class Panel {
         bName.setVisibility(cfg.b("panelName") && merge ? View.VISIBLE : View.GONE);
         row2.setVisibility(!collapsed && !run && merge && (cfg.b("panelSnap") || cfg.b("panelName")) ? View.VISIBLE : View.GONE);
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");
-        bPlay.setBackground(round(!run || pause ? 0xFF2E7D32 : 0xFFF9A825, dp(10)));
+        bPlay.setBackground(Ui.ripple(round(!run || pause ? 0xFF1F9D55 : 0xFFFFC62B, dp(12)), dp(12), 0x33FFFFFF));
+        bPlay.setTextColor(!run || pause ? Color.WHITE : 0xFF1D2433);
         bStop.setVisibility(run ? View.VISIBLE : View.GONE);
         row.setVisibility(collapsed ? View.GONE : View.VISIBLE);
         status.setVisibility(collapsed ? View.GONE : View.VISIBLE);
         arrow.setVisibility(collapsed ? View.VISIBLE : View.GONE);
         arrow.setText(right ? "‹" : "›");
         // цвет стрелки показывает состояние: серая — стоит, зелёная — работает, жёлтая — пауза
-        arrow.setBackground(round(!run ? 0xE63A3947 : pause ? 0xE6F9A825 : 0xE62E7D32, dp(10)));
+        arrow.setBackground(round(!run ? 0xE62B3347 : pause ? 0xE6FFC62B : 0xE61F9D55, dp(12)));
         // рамка панели показывает состояние: зелёная — работает, жёлтая — пауза
-        GradientDrawable bg = round(0xE61C1B22, dp(14));
-        if (run) bg.setStroke(dp(2), pause ? 0xFFF9A825 : 0xFF43A047);
-        root.setBackground(collapsed ? null : bg);
-        status.setTextColor(!run ? 0xFFE6E6E6 : pause ? 0xFFFFD66B : 0xFFA5E8A9);
+        root.setBackground(collapsed ? null : panelBg(run, pause));
+        status.setTextColor(!run ? 0xFFCDD3E2 : pause ? 0xFFFFD66B : 0xFF9FE8B8);
         root.setPadding(collapsed ? 0 : dp(4), collapsed ? 0 : dp(4), collapsed ? 0 : dp(4), collapsed ? 0 : dp(4));
         // Пока бот работает, экран не гаснет
         if (run != keepOn && lp != null && added) {

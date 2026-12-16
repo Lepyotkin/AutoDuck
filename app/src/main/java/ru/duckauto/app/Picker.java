@@ -80,7 +80,7 @@ final class Picker {
                 float d = svc.getResources().getDisplayMetrics().density;
                 LinearLayout box = new LinearLayout(svc);
                 box.setOrientation(LinearLayout.VERTICAL);
-                box.setBackgroundColor(0xF0202028);
+                box.setBackground(bannerBg(d));
                 box.setPadding((int) (12 * d), (int) (36 * d), (int) (12 * d), (int) (8 * d));
                 TextView t = new TextView(svc);
                 t.setText(hint);
@@ -89,10 +89,10 @@ final class Picker {
                 box.addView(t);
                 LinearLayout row = new LinearLayout(svc);
                 row.setOrientation(LinearLayout.HORIZONTAL);
-                row.addView(btn(label, 0xFF2E7D32, new View.OnClickListener() {
+                row.addView(btn(label, 0xFF1F9D55, new View.OnClickListener() {
                     @Override public void onClick(View v) { removeViews(); res.done(new double[]{1}); }
                 }));
-                row.addView(btn("Отмена", 0xFF555566, new View.OnClickListener() {
+                row.addView(btn("Отмена", 0xFF3A4157, new View.OnClickListener() {
                     @Override public void onClick(View v) { removeViews(); res.done(null); }
                 }));
                 box.addView(row);
@@ -297,15 +297,25 @@ final class Picker {
         }
     }
 
+    /** Фон подсказки сверху: тёмное стекло, нижние углы скруглены. */
+    private static GradientDrawable bannerBg(float d) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xF2151A26);
+        float r = 20 * d;
+        g.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        return g;
+    }
+
     private TextView btn(String t, int bg, View.OnClickListener l) {
         float d = svc.getResources().getDisplayMetrics().density;
         TextView v = new TextView(svc);
         v.setText(t);
         v.setTextColor(Color.WHITE);
         v.setTextSize(15);
+        v.setTypeface(Ui.medium());
         v.setGravity(Gravity.CENTER);
-        v.setBackgroundColor(bg);
-        v.setPadding((int) (14 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
+        v.setBackground(Ui.ripple(Ui.round(bg, 12 * d), 12 * d, 0x33FFFFFF));
+        v.setPadding((int) (14 * d), (int) (10 * d), (int) (14 * d), (int) (10 * d));
         v.setOnClickListener(l);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         p.setMargins((int) (4 * d), (int) (4 * d), (int) (4 * d), (int) (4 * d));
@@ -317,7 +327,7 @@ final class Picker {
         float d = svc.getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(svc);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(0xF0202028);
+        box.setBackground(bannerBg(d));
         box.setPadding((int) (12 * d), (int) (36 * d), (int) (12 * d), (int) (8 * d));
         TextView t = new TextView(svc);
         t.setText(hint + "\n\nОткройте нужный экран игры и нажмите кнопку ниже."
@@ -334,18 +344,18 @@ final class Picker {
             }
         };
         if (init != null) {
-            row.addView(btn("Подправить", 0xFF2E7D32, new View.OnClickListener() {
+            row.addView(btn("Подправить", 0xFF1F9D55, new View.OnClickListener() {
                 @Override public void onClick(View v) { showAdjust(hint, init, grid, res); }
             }));
-            row.addView(btn("Обвести заново", 0xFF37474F, new View.OnClickListener() {
+            row.addView(btn("Обвести заново", 0xFF2B3347, new View.OnClickListener() {
                 @Override public void onClick(View v) { showLayer(true, afterDraw); }
             }));
         } else {
-            row.addView(btn("Выбрать", 0xFF2E7D32, new View.OnClickListener() {
+            row.addView(btn("Выбрать", 0xFF1F9D55, new View.OnClickListener() {
                 @Override public void onClick(View v) { showLayer(true, afterDraw); }
             }));
         }
-        row.addView(btn("Отмена", 0xFF555566, new View.OnClickListener() {
+        row.addView(btn("Отмена", 0xFF3A4157, new View.OnClickListener() {
             @Override public void onClick(View v) { removeViews(); res.done(null); }
         }));
         box.addView(row);
@@ -359,7 +369,7 @@ final class Picker {
         float d = svc.getResources().getDisplayMetrics().density;
         LinearLayout box = new LinearLayout(svc);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(0xF0202028);
+        box.setBackground(bannerBg(d));
         box.setPadding((int) (12 * d), (int) (36 * d), (int) (12 * d), (int) (8 * d));
         TextView t = new TextView(svc);
         t.setText(hint + "\n\nОткройте нужный экран игры и нажмите «Выбрать».");
@@ -368,10 +378,10 @@ final class Picker {
         box.addView(t);
         LinearLayout row = new LinearLayout(svc);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(btn("Выбрать", 0xFF2E7D32, new View.OnClickListener() {
+        row.addView(btn("Выбрать", 0xFF1F9D55, new View.OnClickListener() {
             @Override public void onClick(View v) { showLayer(false, res); }
         }));
-        row.addView(btn("Отмена", 0xFF555566, new View.OnClickListener() {
+        row.addView(btn("Отмена", 0xFF3A4157, new View.OnClickListener() {
             @Override public void onClick(View v) { removeViews(); res.done(null); }
         }));
         box.addView(row);
@@ -436,9 +446,9 @@ final class Picker {
             panel = new LinearLayout(c);
             panel.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xEE1B1B24);
+            bg.setColor(0xF0151A26);
             bg.setCornerRadius(14 * d);
-            bg.setStroke((int) Math.max(1, d), 0xFF4A4A5A);
+            bg.setStroke((int) Math.max(1, d), 0x40FFFFFF);
             panel.setBackground(bg);
             panel.setPadding(i(8), i(4), i(8), i(8));
 
@@ -522,8 +532,8 @@ final class Picker {
             // кнопки
             LinearLayout act = new LinearLayout(c);
             act.setOrientation(LinearLayout.HORIZONTAL);
-            act.addView(wide("Готово", 0xFF2E7D32, new OnClickListener() { @Override public void onClick(View v) { finish(); } }));
-            act.addView(wide("Заново", 0xFF37474F, new OnClickListener() {
+            act.addView(wide("Готово", 0xFF1F9D55, new OnClickListener() { @Override public void onClick(View v) { finish(); } }));
+            act.addView(wide("Заново", 0xFF2B3347, new OnClickListener() {
                 @Override public void onClick(View v) {
                     Picker.this.removeViews();
                     final boolean g = hasGrid;
@@ -536,7 +546,7 @@ final class Picker {
                     });
                 }
             }));
-            act.addView(wide("Отмена", 0xFF555566, new OnClickListener() { @Override public void onClick(View v) { Picker.this.removeViews(); res.done(null); } }));
+            act.addView(wide("Отмена", 0xFF3A4157, new OnClickListener() { @Override public void onClick(View v) { Picker.this.removeViews(); res.done(null); } }));
             body.addView(act);
 
             // панель — у той кромки экрана, что дальше от зоны
@@ -679,7 +689,7 @@ final class Picker {
 
         private void paintChip(TextView v, boolean on) {
             GradientDrawable b = new GradientDrawable();
-            b.setColor(on ? 0xFFEF6C00 : 0xFF2B2B38);
+            b.setColor(on ? 0xFFEF6C00 : 0xFF2B3347);
             b.setCornerRadius(8 * d);
             v.setBackground(b);
         }

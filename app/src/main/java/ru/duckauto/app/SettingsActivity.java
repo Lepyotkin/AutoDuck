@@ -36,8 +36,8 @@ public final class SettingsActivity extends Activity {
     /** Раздел настроек: заголовок, карточка и его строки (для сворачивания и поиска). */
     private static final class Sec {
         String name;
-        LinearLayout card, body;
-        TextView head;
+        LinearLayout card, body, bar;
+        TextView head, count, chev;
         final List<Rw> rows = new java.util.ArrayList<>();
     }
 
@@ -56,10 +56,7 @@ public final class SettingsActivity extends Activity {
         search.setSingleLine(true);
         search.setHint("🔍 Найти настройку…");
         search.setTextSize(15);
-        search.setTextColor(Ui.TEXT);
-        search.setHintTextColor(Ui.SUB);
-        search.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 12)));
-        search.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+        Ui.field(this, search);
         search.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 4, 0, 6));
         search.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence c, int a, int b2, int d) { }
@@ -214,10 +211,20 @@ public final class SettingsActivity extends Activity {
         cur = new Sec();
         cur.name = t;
         cur.card = Ui.card(this);
-        cur.head = Ui.text(this, t, 14, Ui.SUB, true);
-        cur.head.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        cur.card.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        cur.head = Ui.text(this, t, 16, Ui.TEXT, true);
+        cur.count = Ui.pill(this, "", Ui.TINT_GRAY, Ui.SUB, 12);
+        cur.chev = Ui.text(this, "›", 22, Ui.SUB, false);
+        cur.chev.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 2), 0);
+        cur.bar = new LinearLayout(this);
+        cur.bar.setOrientation(LinearLayout.HORIZONTAL);
+        cur.bar.setGravity(Gravity.CENTER_VERTICAL);
+        cur.bar.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        cur.bar.addView(cur.head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        cur.bar.addView(cur.count);
+        cur.bar.addView(cur.chev);
         final Sec me = cur;
-        cur.head.setOnClickListener(new View.OnClickListener() {
+        cur.bar.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (!open.remove(me.name)) open.add(me.name);
                 StringBuilder b = new StringBuilder();
@@ -226,7 +233,7 @@ public final class SettingsActivity extends Activity {
                 applyFilter();
             }
         });
-        cur.card.addView(cur.head);
+        cur.card.addView(cur.bar);
         cur.body = new LinearLayout(this);
         cur.body.setOrientation(LinearLayout.VERTICAL);
         cur.card.addView(cur.body);
@@ -249,8 +256,12 @@ public final class SettingsActivity extends Activity {
             boolean expanded = searching || open.contains(sec.name);
             sec.body.setVisibility(expanded ? View.VISIBLE : View.GONE);
             sec.card.setVisibility(searching && shown == 0 ? View.GONE : View.VISIBLE);
-            sec.head.setText((expanded ? "▾  " : "▸  ") + sec.name + (searching ? "  ·  " + shown : "  ·  " + sec.rows.size()));
-            sec.head.setTextColor(expanded ? Ui.BLUE : Ui.SUB);
+            sec.head.setText(sec.name);
+            sec.head.setTextColor(expanded ? Ui.BLUE : Ui.TEXT);
+            sec.count.setText(String.valueOf(searching ? shown : sec.rows.size()));
+            sec.chev.setRotation(expanded ? 90 : 0);
+            sec.chev.setTextColor(expanded ? Ui.BLUE : Ui.SUB);
+            sec.bar.setPadding(0, Ui.dp(this, 12), 0, expanded ? Ui.dp(this, 4) : Ui.dp(this, 12));
         }
     }
 
@@ -258,20 +269,36 @@ public final class SettingsActivity extends Activity {
         Rw rw = new Rw();
         if (cur.rows.size() > 0) {
             rw.divider = Ui.divider(this);
+            rw.divider.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, 1, 0, 0, 0, 0));
             cur.body.addView(rw.divider);
         }
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        r.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(Ui.text(this, title, 15.5f, Ui.TEXT, false));
-        if (value != null) left.addView(Ui.text(this, value, 14, Ui.BLUE, true));
         if (sub != null) left.addView(Ui.text(this, sub, 12.5f, Ui.SUB, false));
         r.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (right != null) r.addView(right);
-        if (l != null) r.setOnClickListener(l);
+        if (value != null) {
+            boolean empty = "не задано".equals(value) || "не задан".equals(value);
+            TextView pill = Ui.pill(this, value, empty ? Ui.TINT_GRAY : Ui.TINT_BLUE, empty ? Ui.SUB : Ui.BLUE, 13.5f);
+            pill.setSingleLine(true);
+            pill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            pill.setMaxWidth(Ui.dp(this, 160));
+            pill.setLayoutParams(Ui.lp(this, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 12, 0, 0, 0));
+            r.addView(pill);
+        }
+        if (right != null) {
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rp.leftMargin = Ui.dp(this, 12);
+            r.addView(right, rp);
+        }
+        if (l != null) {
+            r.setOnClickListener(l);
+            r.setBackground(Ui.ripple(Ui.round(0x00000000, Ui.dp(this, 10)), Ui.dp(this, 10), Ui.PRESS));
+        }
         cur.body.addView(r);
         rw.view = r;
         rw.hay = (title + " " + (sub == null ? "" : sub)).toLowerCase(java.util.Locale.ROOT);
@@ -336,7 +363,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void go(String title, String sub, final Runnable action) {
-        row(title, sub, null, Ui.text(this, "›", 22, Ui.SUB, false), new View.OnClickListener() {
+        row(title, sub, null, Ui.text(this, "›", 24, Ui.SUB, false), new View.OnClickListener() {
             @Override public void onClick(View v) { action.run(); }
         });
     }
