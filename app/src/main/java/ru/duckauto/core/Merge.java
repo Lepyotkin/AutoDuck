@@ -39,6 +39,7 @@ public final class Merge {
         public String id, name, mode = MERGE, next, cat;   // cat — id категории или null
         public String card;   // ключ карточки «НАЗВАНИЕ|уровень», по которой предмет добавлен: переживает перенос в другую категорию и переименование
         public int stopAt;
+        public int tol;     // свой допуск узнавания (разница цвета 0…255); 0 — общий «mTol»
         public int level;   // уровень из названия карточки «ЯЙЦО [6]»; 0 — неизвестен
         public final List<int[]> sigs = new ArrayList<>();
         public boolean merges() { return MERGE.equals(mode); }
@@ -63,6 +64,7 @@ public final class Merge {
             it.cat = str(m.get("cat"));
             it.stopAt = m.get("stopAt") instanceof Number ? ((Number) m.get("stopAt")).intValue() : 0;
             it.level = m.get("level") instanceof Number ? ((Number) m.get("level")).intValue() : 0;
+            it.tol = m.get("tol") instanceof Number ? Math.max(0, ((Number) m.get("tol")).intValue()) : 0;
             it.card = str(m.get("card"));
             if (m.get("sigs") instanceof List) {
                 for (Object s : (List<Object>) m.get("sigs")) {
@@ -86,6 +88,7 @@ public final class Merge {
             m.put("cat", it.cat);
             m.put("stopAt", Double.valueOf(it.stopAt));
             if (it.level > 0) m.put("level", Double.valueOf(it.level));
+            if (it.tol > 0) m.put("tol", Double.valueOf(it.tol));
             if (it.card != null) m.put("card", it.card);
             List<Object> sg = new ArrayList<>();
             for (int[] s : it.sigs) sg.add(hex(s));
@@ -460,18 +463,27 @@ public final class Merge {
 
     int[] cellSig(Frame f, Cell c) { return sig(f, c.ix1, c.iy1, c.ix2, c.iy2); }
 
-    /** Ближайший предмет к образцу: {индекс предмета, разность}; null — предметов нет. */
-    static MItem nearest(List<MItem> items, int[] sg, double[] outDiff) {
-        MItem best = null;
-        double bd = 1e9;
+    /** Допуск предмета: свой, если задан, иначе общий. */
+    static double tolOf(MItem it, double global) { return it.tol > 0 ? it.tol : global; }
+
+    /**
+     * Предмет, на который образец похож в пределах его допуска (из подходящих — ближайший). Если подходящих нет — просто ближайший
+     * (его разность больше допуска, вызывающий это увидит); null — предметов нет. outDiff[0] — разность с найденным.
+     */
+    static MItem nearest(List<MItem> items, int[] sg, double[] outDiff, double globalTol) {
+        MItem best = null, any = null;
+        double bd = 1e9, ad = 1e9;
         for (MItem it : items) {
+            double lim = tolOf(it, globalTol);
             for (int[] s : it.sigs) {
                 double d = diff(s, sg);
-                if (d < bd) { bd = d; best = it; }
+                if (d < ad) { ad = d; any = it; }
+                if (d <= lim && d < bd) { bd = d; best = it; }
             }
         }
-        outDiff[0] = bd;
-        return best;
+        if (best != null) { outDiff[0] = bd; return best; }
+        outDiff[0] = ad;
+        return any;
     }
 
     Scan scan(Frame f, List<Cell> cells, Set<Integer> skip, List<MItem> items) {
@@ -482,8 +494,8 @@ public final class Merge {
             sc.total++;
             if (c.masked) { sc.masked++; continue; }
             if (skip != null && skip.contains(c.idx)) { sc.busy++; continue; }
-            MItem it = nearest(items, cellSig(f, c), d);
-            if (it != null && d[0] <= tol) {
+            MItem it = nearest(items, cellSig(f, c), d, tol);
+            if (it != null && d[0] <= tolOf(it, tol)) {
                 sc.sumDiff += d[0];
                 sc.maxDiff = Math.max(sc.maxDiff, d[0]);
                 if (it.empty()) { sc.empty++; continue; }
@@ -520,8 +532,8 @@ public final class Merge {
         for (Cell c : cells) {
             if (c.masked) continue;
             int[] sg = cellSig(f, c);
-            nearest(items, sg, d);
-            if (!items.isEmpty() && d[0] <= tol) continue;
+            MItem known = nearest(items, sg, d, tol);
+            if (known != null && d[0] <= tolOf(known, tol)) continue;
             Cand hit = null;
             for (Cand k : out) {
                 if (diff(k.sig, sg) <= same) { hit = k; break; }
@@ -564,8 +576,8 @@ public final class Merge {
             char ch;
             if (c.masked) ch = '#';
             else {
-                MItem it = nearest(items, cellSig(f, c), d);
-                if (it == null || d[0] > cfg.d("mTol")) ch = '?';
+                MItem it = nearest(items, cellSig(f, c), d, cfg.d("mTol"));
+                if (it == null || d[0] > tolOf(it, cfg.d("mTol"))) ch = '?';
                 else if (it.empty()) ch = '·';
                 else ch = syms.charAt(Math.min(items.indexOf(it), syms.length() - 1));
             }
@@ -579,6 +591,7 @@ public final class Merge {
             for (Det x : sc.dets) if (x.it == it) n++;
             if (it.empty()) b.append("· ").append(it.name).append(" (пустая клетка)\n");
             else b.append(syms.charAt(Math.min(i, syms.length() - 1))).append(" ").append(it.name)
+                .append(it.tol > 0 ? " [допуск " + it.tol + "]" : "")
                 .append(it.opens() ? " (открывать нажатием)" : it.merges() ? (canMerge(it, cats) ? "" : " (категория не соединяется)") : " (не трогать)")
                 .append(": ").append(n).append(" шт.\n");
         }
@@ -1051,8 +1064,8 @@ public final class Merge {
     private void learnNext(MItem from, int[] after) {
         if (from.next != null) return;
         double[] d = new double[1];
-        MItem to = nearest(items, after, d);
-        if (to == null || d[0] > cfg.d("mTol") || to == from || to.empty()) return;
+        MItem to = nearest(items, after, d, cfg.d("mTol"));
+        if (to == null || d[0] > tolOf(to, cfg.d("mTol")) || to == from || to.empty()) return;
         String key = from.id + ">" + to.id;
         int n = (votes.containsKey(key) ? votes.get(key) : 0) + 1;
         votes.put(key, n);
@@ -1215,7 +1228,7 @@ public final class Merge {
                 return true;
             }
         }
-        if (cfg.b("mWinCheck") && pendEmpty && dev.now() >= nextWin) {
+        if (cfg.d("mWinEvery") > 0 && pendEmpty && dev.now() >= nextWin) {
             nextWin = dev.now() + (long) (Math.max(2, cfg.d("mWinEvery")) * 1000);
             if (rewardClick(f, true) || windowsClosed()) return true;
         }

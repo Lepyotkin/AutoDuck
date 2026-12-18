@@ -103,7 +103,6 @@
   "mIdleStop": 0,
   "mStopMerges": 0,
   "mGuardField": true,
-  "mWinCheck": true,
   "mWinEvery": 8,
   "mRewardAuto": true
 }

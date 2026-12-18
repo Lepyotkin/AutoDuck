@@ -1300,4 +1300,60 @@ public class MergeTests {
         eq("[drag]", kinds.toString(), "автопауза «жесты не срабатывают»");
         check(s5.holdDrags > 0 && s5.ignoredDrags >= 15, "перепробованы оба способа: " + s5.ignoredDrags);
     }
+
+    /** Свой допуск предмета: строгий предмет не «забирает» чужие ячейки, а слабый узнаётся там, где общий допуск не пускает. */
+    static void itemTolerance() {
+        Cfg c = cfg();
+        Merge.MItem a = Merge.addNamed(c, "Яйцо", 1, flat(100));
+        Merge.MItem b = Merge.addNamed(c, "Яйцо золотое", 1, flat(130));
+        double glob = 16;
+        double[] d = new double[1];
+        // общий допуск: образец 110 ближе к «Яйцо» (10) — узнан
+        Merge.MItem r = Merge.nearest(Merge.load(c), flat(110), d, glob);
+        eq(a.id, r.id, "общий допуск: узнан ближайший");
+        check(d[0] <= 16, "разность в допуске: " + d[0]);
+        // у «Яйцо» допуск 6 — 110 уже не его; «Яйцо золотое» далеко (20 > 16) — не узнан никем
+        a.tol = 6;
+        java.util.List<Merge.MItem> items = Merge.load(c);
+        for (Merge.MItem it : items) if (it.id.equals(a.id)) it.tol = 6;
+        r = Merge.nearest(items, flat(110), d, glob);
+        check(d[0] > Merge.tolOf(r, glob), "строгий допуск: 110 не узнан (разность " + d[0] + ", допуск " + Merge.tolOf(r, glob) + ")");
+        // но 105 всё ещё «Яйцо»
+        r = Merge.nearest(items, flat(105), d, glob);
+        eq(a.id, r.id, "строгий допуск: 105 по-прежнему «Яйцо»");
+        check(d[0] <= Merge.tolOf(r, glob), "105 в допуске");
+        // 120: «Яйцо» не пускает (20 > 6), «Яйцо золотое» (10) — пускает: узнан именно он, а не ближайший в целом
+        r = Merge.nearest(items, flat(122), d, glob);
+        eq(b.id, r.id, "строгий сосед не мешает: 122 — «золотое»");
+        // слабый допуск расширяет только свой предмет
+        for (Merge.MItem it : items) if (it.id.equals(b.id)) it.tol = 40;
+        r = Merge.nearest(items, flat(160), d, glob);
+        eq(b.id, r.id, "широкий допуск: 160 узнан как «золотое» (разность 30)");
+        // сохраняется и читается обратно; 0 — общий и в файл не пишется
+        Merge.save(c, items);
+        eq(6, byId(c, a.id).tol, "допуск сохранён");
+        eq(40, byId(c, b.id).tol, "допуск сохранён (2)");
+        java.util.List<Merge.MItem> l2 = Merge.load(c);
+        for (Merge.MItem it : l2) it.tol = 0;
+        Merge.save(c, l2);
+        eq(0, byId(c, a.id).tol, "сброс на общий");
+    }
+
+    /** Слитый переключатель окон: старое «mWinCheck: false» даёт интервал 0; выбранный режим «Турнир» переживает перезапуск. */
+    static void settingsMigration() {
+        final String raw = "{\"mWinCheck\": false, \"mWinEvery\": 8, \"mode\": \"tour\"}";
+        Cfg c = new Cfg(new Cfg.Store() {
+            @Override public String load() { return raw; }
+            @Override public void save(String json) { }
+        });
+        eq(0.0, c.d("mWinEvery"), "выключенная проверка окон → интервал 0");
+        eq("tour", c.s("mode"), "режим «Турнир» не сбрасывается");
+        check(!c.has("mWinCheck"), "старого ключа больше нет");
+        Cfg d = cfg();
+        eq(8.0, d.d("mWinEvery"), "по умолчанию окна проверяются раз в 8 с");
+        d.importJson("{\"mWinCheck\": false}");
+        eq(0.0, d.d("mWinEvery"), "импорт старого файла с выключенной проверкой");
+        d.importJson("{\"mWinCheck\": true, \"mWinEvery\": 5}");
+        eq(5.0, d.d("mWinEvery"), "импорт старого файла с включённой проверкой");
+    }
 }

@@ -248,7 +248,7 @@ public final class Tour {
             if (bot.guardCheck(1500)) continue;
             String why = stopWhy();
             if (why != null) { bot.autoStop(why); break; }
-            if (cfg.b("mWinCheck") && dev.now() >= nextWin) {
+            if (cfg.d("mWinEvery") > 0 && dev.now() >= nextWin) {
                 nextWin = dev.now() + (long) (Math.max(2, cfg.d("mWinEvery")) * 1000);
                 if (windowsClosed()) continue;
             }

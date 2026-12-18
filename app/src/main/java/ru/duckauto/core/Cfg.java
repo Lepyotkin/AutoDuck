@@ -33,7 +33,9 @@ public final class Cfg {
             try { merge(Json.parseObject(raw), false); } catch (RuntimeException e) { /* битый файл — остаются значения по умолчанию */ }
         }
         // режим «Кормление + реклама по кругу» убран — в старых настройках он мог остаться выбранным
-        if (!"feed".equals(m.get("mode")) && !"ads".equals(m.get("mode")) && !"merge".equals(m.get("mode")) && !"sort".equals(m.get("mode"))) m.put("mode", "feed");
+        Object mode = m.get("mode");
+        if (!Bot.FEED.equals(mode) && !Bot.ADS.equals(mode) && !Bot.MERGE.equals(mode) && !Bot.SORT.equals(mode)
+            && !Bot.OPEN.equals(mode) && !Bot.TOUR.equals(mode)) m.put("mode", Bot.FEED);
     }
 
     // ---------- чтение ----------
@@ -229,6 +231,11 @@ public final class Cfg {
     private int merge(Map<String, Object> src, boolean strict) {
         Map<String, Object> def = defaults();
         int n = 0;
+        // старый переключатель «проверять окна» слит с интервалом: выключено = интервал 0
+        if (Boolean.FALSE.equals(src.get("mWinCheck"))) {
+            src = new LinkedHashMap<>(src);
+            src.put("mWinEvery", Double.valueOf(0));
+        }
         // старые настройки: высота свайпа одним числом → зона свайпа той же высоты
         if (src.get("swipeY") instanceof Number && !(src.get("swipeZone") instanceof Map)) {
             double y = ((Number) src.get("swipeY")).doubleValue();
@@ -401,8 +408,7 @@ public final class Cfg {
         d.put("mStopQueue", 0.0);         // остановиться, когда в очереди («Следующее яйцо и ещё N») осталось не больше N яиц; 0 — не останавливать
         d.put("mStopMerges", 0.0);        // стоп после N соединений (0 — выкл.)
         d.put("mGuardField", true);       // пауза, если поле перестало распознаваться
-        d.put("mWinCheck", true);         // периодически проверять окна наград (по тексту) и закрывать их
-        d.put("mWinEvery", 8.0);          // как часто, секунд
+        d.put("mWinEvery", 8.0);          // как часто проверять окна наград и закрывать их, секунд (0 — не проверять)
         Map<String, Object> cz = new LinkedHashMap<>();
         cz.put("x1", 0.05); cz.put("x2", 0.95); cz.put("y1", 0.73); cz.put("y2", 0.88);
         d.put("mCardZone", cz);           // где внизу показана карточка выбранного предмета («ЯЙЦО ЛЮБВИ [6]»)

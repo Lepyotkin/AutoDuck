@@ -602,6 +602,8 @@ public class CoreTests {
         run("Мердж: разбор карточки", MergeTests::parseCardTexts);
         run("Мердж: названия с карточек", MergeTests::autoNames);
         run("Мердж: одинаковое название — ещё один вид", MergeTests::namedDedupe);
+        run("Мердж: свой допуск узнавания предмета", MergeTests::itemTolerance);
+        run("Настройки: перенос старых ключей", MergeTests::settingsMigration);
         run("Мердж: названия — пустые клетки", MergeTests::autoNamesSkipsEmpty);
         run("Мердж: способ перетаскивания (линия / удержание)", MergeTests::dragModes);
         run("Кормление: слова «занята» настраиваются", CoreTests::busyWords);

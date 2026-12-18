@@ -420,6 +420,7 @@ public final class MergeActivity extends Activity {
         sub.append("видов: ").append(it.sigs.size());
         if (it.next != null) { Merge.MItem nx = find(it.next); if (nx != null) sub.append(" · → ").append(nx.name); }
         if (it.stopAt > 0) sub.append(" · стоп при ≥ ").append(it.stopAt);
+        if (it.tol > 0) sub.append(" · допуск ").append(it.tol);
         mid.addView(Ui.text(this, sub.toString(), 12.5f, Ui.SUB, false));
         r.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (canUp) r.addView(small("↑", Ui.GRAY, new View.OnClickListener() {
@@ -886,7 +887,7 @@ public final class MergeActivity extends Activity {
         if (it == null) return;
         String[] a = {"Переименовать", "Режим: соединять / не трогать / открывать / пустая клетка", "Категория…",
             "Виды предмета (" + it.sigs.size() + ")…", "Что получается после соединения…",
-            "Остановить мердж, когда на поле ≥ N таких", "Удалить"};
+            "Остановить мердж, когда на поле ≥ N таких", "Допуск узнавания" + (it.tol > 0 ? ": " + it.tol : " (общий)") + "…", "Удалить"};
         new AlertDialog.Builder(this)
             .setCustomTitle(titleRow(it.name, thumbsOf(it)))
             .setItems(a, new DialogInterface.OnClickListener() {
@@ -897,6 +898,7 @@ public final class MergeActivity extends Activity {
                     else if (which == 3) variantsDialog(id);
                     else if (which == 4) pickNext(id);
                     else if (which == 5) stopAt(id, it.stopAt);
+                    else if (which == 6) tolOf(id, it.tol);
                     else confirmDelete(it);
                 }
             })
@@ -950,6 +952,16 @@ public final class MergeActivity extends Activity {
             cur, 0, 100, true, new Ui.NumberResult() {
                 @Override public void done(final double v) {
                     modify(id, new Edit() { @Override public void apply(Merge.MItem it) { it.stopAt = (int) v; } });
+                }
+            });
+    }
+
+    private void tolOf(final String id, int cur) {
+        Ui.inputNumber(this, "Допуск узнавания предмета",
+            "Насколько может отличаться картинка, чтобы бот всё ещё считал её этим предметом (разница цвета, от 1 до 60). Меньше — строже: поможет, если предмет путается с похожим. Больше — терпимее к анимации и бликам. 0 — как у всех (сейчас общий: " + Ui.trim(cfg.d("mTol")) + ")",
+            cur, 0, 60, true, new Ui.NumberResult() {
+                @Override public void done(final double v) {
+                    modify(id, new Edit() { @Override public void apply(Merge.MItem it) { it.tol = (int) v; } });
                 }
             });
     }
