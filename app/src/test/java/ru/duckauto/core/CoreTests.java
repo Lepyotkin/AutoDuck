@@ -174,13 +174,14 @@ public class CoreTests {
     }
 
     static void windows() {
-        for (int variant = 0; variant < 3; variant++) {
-            SimDevice sim = new SimDevice().add(new Duck("COMMON", 1).price(5).win(variant == 2 ? "stage" : "daily"));
+        for (int variant = 0; variant < 4; variant++) {
+            String wid = variant == 2 ? "stage" : variant == 3 ? "buyer" : "daily";
+            SimDevice sim = new SimDevice().add(new Duck("COMMON", 1).price(5).win(wid));
             sim.claimTextHidden = variant == 1;
             sim.start();
             Bot b = bot(sim, cfg());
             b.runSync(Bot.FEED);
-            String id = variant == 2 ? "stage" : "daily";
+            String id = wid;
             check(sim.events.contains("win-closed:" + id), "окно «" + id + "» закрыто (вариант " + variant + ")");
             eq(100, sim.ducks.get(0).clicks, "после окна кормим как обычно (вариант " + variant + ")");
             check(b.stats.wins >= 1, "окно посчитано");

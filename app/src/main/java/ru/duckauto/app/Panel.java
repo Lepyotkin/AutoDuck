@@ -32,8 +32,10 @@ final class Panel {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final float density;
 
-    private LinearLayout root, row, row2;
-    private TextView status, handle, bMode, bSnap, bName, bPlay, bStop, bMenu, bMin, bClose, arrow;
+    private LinearLayout root, row, row2, row3;
+    private TextView status, handle, bMode, bSnap, bName, bPlay, bStop, bMenu, bMin, bClose, arrow, cMerges, cQueue, cTime;
+    private PanelDialog dlg;
+    private boolean resumeAfter;   // бот стоял на паузе из-за открытого окна панели — после закрытия продолжаем
     private WindowManager.LayoutParams lp;
     private volatile int[] rect;
     private boolean added, collapsed, visible = true, closed, fitAfterLayout;
@@ -121,6 +123,12 @@ final class Panel {
                 status.setText(Bot.modeName(MODES[i]) + ": нажмите ▶");
             }
         });
+        bMode.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                modeMenu();
+                return true;
+            }
+        });
         bSnap = button("📷 Снять поле", 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) { snapField(false); }
         });
@@ -165,6 +173,34 @@ final class Panel {
         row2.addView(bSnap);
         row2.addView(bName);
         root.addView(row2);
+
+        // третий ряд — условия остановки мерджа: нажатие открывает окно с кнопками «−/+»
+        row3 = new LinearLayout(svc);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.setGravity(Gravity.CENTER_VERTICAL);
+        cMerges = chip(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editStop("mStopMerges", "Остановить после соединений", "Столько соединений за этот запуск. Менять можно и во время работы",
+                    100000, new int[]{1, 10, 100}, "шт.");
+            }
+        });
+        cQueue = chip(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editStop("mStopQueue", "Остановить, когда в очереди яиц не больше", "Число из надписи «Следующее яйцо и ещё N»",
+                    1000000, new int[]{1, 10, 100}, "шт.");
+            }
+        });
+        cTime = chip(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                editStop("stopMinutes", "Остановить через", "Минуты с начала запуска",
+                    1440, new int[]{1, 10, 60}, "мин");
+            }
+        });
+        row3.addView(cMerges);
+        row3.addView(cQueue);
+        row3.addView(cTime);
+        root.addView(row3);
+        dlg = new PanelDialog(svc);
 
         status = new TextView(svc);
         status.setTextSize(11.5f);
@@ -414,6 +450,65 @@ final class Panel {
         }, "duckauto-panel-snap").start();
     }
 
+    /** Окно поверх игры; пока оно открыто, работающий бот ставится на паузу и потом продолжает. */
+    private Runnable afterDialog() {
+        return new Runnable() {
+            @Override public void run() {
+                if (resumeAfter) {
+                    resumeAfter = false;
+                    if (bot.isRunning() && bot.isPaused()) bot.resume();
+                }
+                update();
+            }
+        };
+    }
+
+    private void holdBot() {
+        if (bot.isRunning() && !bot.isPaused()) {
+            bot.pause();
+            resumeAfter = true;
+        }
+    }
+
+    private void modeMenu() {
+        if (bot.isRunning()) { bot.dev.toast("Сначала остановите ■"); return; }
+        String[] labels = new String[MODES.length];
+        for (int i = 0; i < MODES.length; i++) labels[i] = MODE_ICONS[i] + "  " + Bot.modeName(MODES[i]);
+        dlg.menu("Режим", labels, modeIndex(), new PanelDialog.Pick() {
+            @Override public void done(int i) {
+                cfg.set("mode", MODES[i]);
+                update();
+                status.setText(Bot.modeName(MODES[i]) + ": нажмите ▶");
+            }
+        }, afterDialog());
+    }
+
+    private void editStop(final String key, String title, String hint, double max, int[] steps, String unit) {
+        holdBot();
+        dlg.number(title, hint, cfg.d(key), 0, max, steps, unit, new PanelDialog.Num() {
+            @Override public void done(double v) { cfg.set(key, Double.valueOf(v)); }
+        }, afterDialog());
+    }
+
+    private TextView chip(View.OnClickListener l) {
+        TextView v = button("", 0xFF232B3F, l);
+        v.setTextSize(12.5f);
+        v.setTextColor(0xFFCDD3E2);
+        return v;
+    }
+
+    private static String lim(double v) { return v > 0 ? String.valueOf((long) v) : "—"; }
+
+    /** Подписи на кнопках условий остановки: во время работы у соединений видно «сделано/предел». */
+    private void updateChips() {
+        if (cMerges == null) return;
+        double m = cfg.d("mStopMerges");
+        boolean run = bot.isRunning();
+        cMerges.setText("🔁 " + (run && m > 0 ? bot.stats.merges + "/" : "") + lim(m));
+        cQueue.setText("🥚 ≤" + lim(cfg.d("mStopQueue")));
+        cTime.setText("⏱ " + lim(cfg.d("stopMinutes")) + (cfg.d("stopMinutes") > 0 ? " мин" : ""));
+    }
+
     private void onPlay() {
         if (!bot.isRunning()) {
             Engine e = Engine.get();
@@ -426,7 +521,10 @@ final class Panel {
     // ---------- обновление ----------
     void setStatus(final String text) {
         main.post(new Runnable() {
-            @Override public void run() { if (status != null) status.setText(text); }
+            @Override public void run() {
+                if (status != null) status.setText(text);
+                if (row3 != null && row3.getVisibility() == View.VISIBLE) updateChips();
+            }
         });
     }
 
@@ -446,6 +544,8 @@ final class Panel {
         bSnap.setVisibility(cfg.b("panelSnap") && merge ? View.VISIBLE : View.GONE);
         bName.setVisibility(cfg.b("panelName") && merge ? View.VISIBLE : View.GONE);
         row2.setVisibility(!collapsed && !run && merge && (cfg.b("panelSnap") || cfg.b("panelName")) ? View.VISIBLE : View.GONE);
+        row3.setVisibility(!collapsed && merge ? View.VISIBLE : View.GONE);
+        updateChips();
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");
         bPlay.setBackground(Ui.ripple(round(!run || pause ? 0xFF1F9D55 : 0xFFFFC62B, dp(12)), dp(12), 0x33FFFFFF));
         bPlay.setTextColor(!run || pause ? Color.WHITE : 0xFF1D2433);
@@ -482,6 +582,7 @@ final class Panel {
     void remove() {
         main.post(new Runnable() {
             @Override public void run() {
+                if (dlg != null) dlg.dismiss();
                 if (added && root != null) {
                     try { wm.removeView(root); } catch (RuntimeException e) { /* уже убрано */ }
                     added = false;
