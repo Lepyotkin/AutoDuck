@@ -31,6 +31,8 @@ public class MergeSim extends SimDevice {
     public boolean frameOk = true;         // снимки доступны
     public boolean needHold, noHold;       // игра принимает жест только с удержанием / только без него
     public int ignoredDrags, holdDrags;    // жесты, которые игра не приняла; жесты с удержанием
+    public long busyUntil;                 // до этого времени симуляции игра «завершает объединения»: плашка сверху, соединения не принимаются
+    public int busyRejected;
     public boolean overlay;                // что-то перекрывает поле (окно)
     public int reward;                     // окно награды: 1 — жёлтая кнопка внизу, 2 — крестик справа вверху
     public boolean rewardSticky;           // окно награды не закрывается нажатием
@@ -134,6 +136,7 @@ public class MergeSim extends SimDevice {
         if (holdMs > 0) holdDrags++;
         if ((needHold && holdMs <= 0) || (noHold && holdMs > 0)) { ignoredDrags++; return; }
         if (dropProb > 0 && rng.nextDouble() < dropProb) { lostDrops++; return; }
+        if (now() < busyUntil) { busyRejected++; return; }
         int a = cellAt(x1, y1), b = cellAt(x2, y2);
         if (a < 0 || b < 0 || a == b) return;
         if (now() < animUntil[a] || now() < animUntil[b]) { busyDrops++; return; }
@@ -247,6 +250,10 @@ public class MergeSim extends SimDevice {
                 Item b = new Item(tourBtnLabel, tourBtnX(), 0.27 * h);
                 if (re.matcher(b.t).find() && b.t.length() <= maxLen && (zone == null || zone.contains(b.cx, b.cy))) out.add(b);
             }
+        }
+        if (now() < busyUntil) {
+            Item bn = new Item("ПОДОЖДИТЕ, ЗАВЕРШАЕМ ОБЪЕДИНЕНИЯ", 0.5 * w, 0.14 * h);
+            if (re.matcher(bn.t).find() && bn.t.length() <= maxLen && (zone == null || zone.contains(bn.cx, bn.cy))) out.add(bn);
         }
         for (Object[] l : labels) {
             Item it = new Item((String) l[0], (Double) l[1] * w, (Double) l[2] * h);

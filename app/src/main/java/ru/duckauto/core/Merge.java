@@ -636,6 +636,7 @@ public final class Merge {
     private final Set<String> okEver = new HashSet<>();   // предметы, которые хоть раз успешно соединились
     private int merges, streak, failRecent, rtHold, rtDrag, rtGap, rtDelay;
     private boolean noBatch, healthy;
+    private int busyWaits;   // подряд пауз «игра завершает объединения» без единого соединения
     private int autoHold, fails0, switches, gestureLogs, gen;   // способ жеста в режиме «auto» (0 — линия, >0 — с удержанием)
     private int badField, rwSame;
     private int huntLvl, huntCap = 9;                                   // подбор под заказ: уровень (0 — нет) и самые «дальние» соединения, которые ещё разрешены
@@ -674,6 +675,7 @@ public final class Merge {
         switches = 0;
         gestureLogs = 0;
         gen = 0;
+        busyWaits = 0;
         nextWin = dev.now() + 10000;
         initRuntime();
     }
@@ -977,6 +979,9 @@ public final class Merge {
         long now = dev.now();
         double cellTol = cfg.d("mCellTol"), steadyTol = Math.max(4, cellTol * 0.5);
         long settle = Math.max(50, cfg.l("mSettle")), wait = Math.max(300, cfg.l("mWait"));
+        final long pauseMs = Math.round(Math.max(0, cfg.d("mBusyPause")) * 1000);
+        Boolean banner = null;           // «Подождите, завершаем объединения» — смотрим не больше раза за вызов
+        boolean gameBusy = false, slowPause = false;
         for (Iterator<Pend> it = pend.iterator(); it.hasNext(); ) {
             Pend e = it.next();
             int[] c0 = null, c1 = null;
@@ -1003,6 +1008,7 @@ public final class Merge {
                 itemFail.remove(p.it.id);
                 okEver.add(p.it.id);
                 fails0 = 0;
+                busyWaits = 0;
                 if (switches > 0 && autoDrag()) {   // после смены способа соединения пошли — запоминаем, что сработало
                     switches = 0;
                     cfg.set("mDragAuto", autoHold > 0 ? "hold" : "line");
@@ -1011,11 +1017,17 @@ public final class Merge {
                 if (e.l1 != null) learnNext(p.it, e.l1);
             } else {
                 if (e.gen != gen) continue;   // жест послан прежним способом, пока шла смена — это не про нынешний способ
+                if (pauseMs > 0) {
+                    if (banner == null) banner = gameBusyBanner();
+                    if (banner) { gameBusy = true; continue; }   // игра дорабатывает прежние соединения и новые не берёт: не наша вина
+                }
                 bot.stats.mergeFails++;
                 gestureFailed();
                 // предмет, который ещё ни разу не соединялся, скорее всего просто не соединяется (макс. уровень) —
-                // из-за него общую скорость не снижаем
-                if (okEver.contains(p.it.id)) adapt(false);
+                // из-за него общую скорость не снижаем. Прошедший раньше: вместо замедления жестов — короткая пауза
+                if (okEver.contains(p.it.id)) {
+                    if (pauseMs > 0) slowPause = true; else adapt(false);
+                }
                 int n = (pairFails.containsKey(p.key) ? pairFails.get(p.key) : 0) + 1;
                 pairFails.put(p.key, n);
                 int fi = (itemFail.containsKey(p.it.id) ? itemFail.get(p.it.id) : 0) + 1;
@@ -1032,6 +1044,40 @@ public final class Merge {
                 }
             }
         }
+        if (gameBusy || slowPause) breather(gameBusy, pauseMs);
+    }
+
+    private static final Pattern GAME_BUSY = Pattern.compile("ЗАВЕРШАЕМ\\s+ОБЪЕДИНЕНИ|ПОДОЖДИТЕ,?\\s+ЗАВЕРШАЕМ", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** Плашка игры «ПОДОЖДИТЕ, ЗАВЕРШАЕМ ОБЪЕДИНЕНИЯ» сверху экрана: пока она висит, новые соединения не принимаются. */
+    private boolean gameBusyBanner() {
+        try {
+            Size sz = dev.size();
+            List<Item> its = dev.scan(GAME_BUSY, 60, new Zone(0, sz.h * 0.03, sz.w, sz.h * 0.35), cfg.b("readGameOnly"));
+            return its != null && !its.isEmpty();
+        } catch (Types.Stopped e) {
+            throw e;
+        } catch (RuntimeException e) {
+            dev.log("merge", "поиск плашки «завершаем объединения»: " + e);
+            return false;
+        }
+    }
+
+    /**
+     * Пауза вместо замедления жестов, когда соединения не проходят. Жесты, отправленные до паузы и не давшие результата,
+     * устарели — их забываем, чтобы не считать неудачами. Если плашка висит слишком долго подряд — пауза бота с подсказкой.
+     */
+    private void breather(boolean banner, long ms) {
+        if (banner && ++busyWaits > 12) {
+            busyWaits = 0;
+            bot.autoPause("busy", "игра долго пишет «завершаем объединения» — проверьте, не зависла ли она");
+            return;
+        }
+        String why = banner ? "игра завершает объединения" : "соединения не проходят";
+        bot.say("⏳ " + (banner ? "Игра завершает объединения" : "Соединения не проходят") + " — жду " + Math.round(ms / 100.0) / 10.0 + " с…");
+        dev.log("merge", why + ": пауза " + ms + " мс вместо замедления жестов");
+        bot.sleepChecked(ms);
+        for (Iterator<Pend> it = pend.iterator(); it.hasNext(); ) if (!it.next().changed) it.remove();
     }
 
     /**

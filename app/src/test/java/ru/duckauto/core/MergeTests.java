@@ -1356,4 +1356,44 @@ public class MergeTests {
         d.importJson("{\"mWinCheck\": true, \"mWinEvery\": 5}");
         eq(5.0, d.d("mWinEvery"), "импорт старого файла с включённой проверкой");
     }
+
+    /** «Подождите, завершаем объединения»: соединения не принимаются — бот ждёт паузу, не считает это неудачей и не замедляется. */
+    static void gameBusyBanner() {
+        // 1. плашка висит 8 секунд: пауза, потом всё доводится до конца без блокировок предметов
+        MergeSim sim = randomBoard(131, 1, 2, 3);
+        sim.busyUntil = sim.now() + 8000;
+        Cfg c = cfg();
+        Bot b = setup(sim, c, 1, 2, 3, 4, 5);
+        b.runSync(Bot.MERGE);
+        eq(0, sim.pairsLeft(), "после плашки поле доведено до конца");
+        check(sim.busyRejected > 0, "соединения действительно отклонялись: " + sim.busyRejected);
+        check(sim.busyRejected <= 40, "бот не долбил игру, а ждал: отклонено жестов " + sim.busyRejected);
+        // эталон: то же поле без плашки (неудачи бывают и так — предмет последнего уровня не соединяется)
+        MergeSim base = randomBoard(131, 1, 2, 3);
+        Bot bb = setup(base, cfg(), 1, 2, 3, 4, 5);
+        bb.runSync(Bot.MERGE);
+        eq(bb.stats.mergeFails, b.stats.mergeFails, "плашка не добавила неудач соединений");
+        check(sim.logs.stream().anyMatch(x -> x.contains("игра завершает объединения")), "в журнале есть причина паузы");
+
+        // 2. пауза выключена (0): как раньше — неудачи считаются
+        MergeSim s2 = randomBoard(131, 1, 2, 3);
+        s2.busyUntil = s2.now() + 8000;
+        Cfg c2 = cfg();
+        c2.set("mBusyPause", Double.valueOf(0));
+        Bot b2 = setup(s2, c2, 1, 2, 3, 4, 5);
+        b2.runSync(Bot.MERGE);
+        check(b2.stats.mergeFails > bb.stats.mergeFails, "без паузы плашка даёт лишние неудачи: " + b2.stats.mergeFails + " против " + bb.stats.mergeFails);
+        check(s2.logs.stream().noneMatch(x -> x.contains("игра завершает объединения")), "паузы нет");
+
+        // 3. плашка не уходит: понятная автопауза, а не вечное ожидание
+        final MergeSim s3 = randomBoard(132, 1, 2, 3);
+        s3.busyUntil = Long.MAX_VALUE;
+        final List<String> kinds = new ArrayList<>();
+        Cfg c3 = cfg();
+        c3.set("guardResume", Boolean.FALSE);
+        final Bot b3 = setup(s3, c3, 1, 2, 3, 4, 5);
+        s3.at(600000, () -> { kinds.add(String.valueOf(b3.autoPausedKind())); b3.stop("тест"); });
+        b3.runSync(Bot.MERGE);
+        eq("[busy]", kinds.toString(), "автопауза «игра долго завершает объединения»");
+    }
 }

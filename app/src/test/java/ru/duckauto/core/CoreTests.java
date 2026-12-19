@@ -604,6 +604,7 @@ public class CoreTests {
         run("Мердж: одинаковое название — ещё один вид", MergeTests::namedDedupe);
         run("Мердж: свой допуск узнавания предмета", MergeTests::itemTolerance);
         run("Настройки: перенос старых ключей", MergeTests::settingsMigration);
+        run("Мердж: плашка «завершаем объединения» — пауза вместо замедления", MergeTests::gameBusyBanner);
         run("Мердж: названия — пустые клетки", MergeTests::autoNamesSkipsEmpty);
         run("Мердж: способ перетаскивания (линия / удержание)", MergeTests::dragModes);
         run("Кормление: слова «занята» настраиваются", CoreTests::busyWords);
