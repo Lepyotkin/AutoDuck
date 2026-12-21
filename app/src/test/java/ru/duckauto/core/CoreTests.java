@@ -419,6 +419,17 @@ public class CoreTests {
         eq(0, sim.adsClaimed, "награды нет");
         check(b.lastEnd().contains("не закончилась"), "причина: " + b.lastEnd());
 
+        // минутные реальные рекламы подряд: после каждой снова находим «СМОТРЕТЬ»
+        sim = new SimDevice();
+        sim.adModes.add("real"); sim.adModes.add("real"); sim.adModes.add("real");
+        sim.realMs = 60_000;
+        c = cfg();
+        c.set("adsEndWait", 120.0);
+        b = bot(sim, c);
+        b.runSync(Bot.ADS);
+        eq(3, sim.adsClaimed, "минутные рекламы: наград забрано");
+        check(b.lastEnd().contains("Скоро"), "минутные: причина " + b.lastEnd());
+
         // закрытие настоящей рекламы можно включить (старое поведение)
         sim = new SimDevice();
         sim.adModes.add("noads"); sim.adModes.add("noads"); sim.adModes.add("real");
