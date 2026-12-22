@@ -430,6 +430,13 @@ public class CoreTests {
         eq(3, sim.adsClaimed, "минутные рекламы: наград забрано");
         check(b.lastEnd().contains("Скоро"), "минутные: причина " + b.lastEnd());
 
+        // кнопки помечены системой «невидимыми» — всё равно находим
+        sim = new SimDevice();
+        sim.buttonsHidden = true;
+        b = bot(sim, cfg());
+        b.runSync(Bot.ADS);
+        eq(3, sim.adsClaimed, "скрытые кнопки: наград забрано");
+
         // закрытие настоящей рекламы можно включить (старое поведение)
         sim = new SimDevice();
         sim.adModes.add("noads"); sim.adModes.add("noads"); sim.adModes.add("real");

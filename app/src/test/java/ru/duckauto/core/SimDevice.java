@@ -207,6 +207,13 @@ public class SimDevice implements Device {
         return l;
     }
 
+    public boolean buttonsHidden;   // кнопки «Смотреть/Забрать» помечены системой как невидимые (только scanLoose их видит)
+
+    @Override public synchronized List<Item> scanLoose(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
+        boolean h = buttonsHidden; buttonsHidden = false;
+        try { return scan(re, maxLen, zone, gameOnly); } finally { buttonsHidden = h; }
+    }
+
     @Override public synchronized List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
         scans++;
         lastZone = zone;
@@ -216,6 +223,7 @@ public class SimDevice implements Device {
         for (Item it : visible()) {
             if (it.t.length() > maxLen) continue;
             if (zone != null && !zone.contains(it.cx, it.cy)) continue;
+            if (buttonsHidden && (it.t.equals("СМОТРЕТЬ") || it.t.equals("ЗАБРАТЬ"))) continue;
             if (re.matcher(it.t).find()) out.add(it);
         }
         return out;

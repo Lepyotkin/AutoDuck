@@ -28,6 +28,9 @@ public interface Device {
      */
     List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly);
 
+    /** То же, но без отсева «невидимых» узлов: карусели и веб-вью иногда помечают видимые кнопки как скрытые. */
+    default List<Item> scanLoose(Pattern re, int maxLen, Zone zone, boolean gameOnly) { return scan(re, maxLen, zone, gameOnly); }
+
     /** Быстрая проверка: есть ли на экране надпись по шаблону (для «окно ещё открыто?»). */
     boolean exists(Pattern re, boolean gameOnly);
 

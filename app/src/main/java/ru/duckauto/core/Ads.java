@@ -84,10 +84,21 @@ public final class Ads {
 
     /** Что сейчас на экране. */
     public View read() {
+        View r = read(false);
+        // страница видна, а кнопок нет: возможно, узлы карусели помечены «скрытыми» — читаем без отсева
+        if (r.page && r.watch == null && r.claim == null && !r.search && !r.noAds) {
+            View l = read(true);
+            if (l.watch != null || l.claim != null) return l;
+        }
+        return r;
+    }
+
+    private View read(boolean loose) {
         Size s = dev.size();
         double mid = s.w / 2.0;
         View r = new View();
-        for (Item it : items(KW_ADS)) {
+        List<Item> list = loose ? dev.scanLoose(KW_ADS, MAX_TXT, null, cfg.b("readGameOnly")) : items(KW_ADS);
+        for (Item it : list) {
             String t = norm(it.t);
             double fx = it.cx / s.w, fy = it.cy / s.h;
             r.n++;
@@ -101,8 +112,8 @@ public final class Ads {
             if (P_PAGE.matcher(t).find()) { r.page = true; continue; }
             if (t.length() > 40) continue;
             if (fy > 0.15 && fy < 0.92 && fx > 0.05 && fx < 0.95) {
-                if (t.equals("смотреть") || (t.length() <= 20 && t.matches("^\\W*смотреть\\W*[\\d/ ]*$"))) { r.watch = nearer(r.watch, it, mid); continue; }
-                if (t.equals("забрать") || (t.length() <= 20 && t.matches("^\\W*забрать\\W*[\\d/ ]*$"))) { r.claim = nearer(r.claim, it, mid); continue; }
+                if (t.equals("смотреть") || (t.length() <= 30 && t.contains("смотреть"))) { r.watch = nearer(r.watch, it, mid); continue; }
+                if (t.equals("забрать") || (t.length() <= 30 && t.contains("забрать"))) { r.claim = nearer(r.claim, it, mid); continue; }
                 if (t.equals("скоро")) { r.soon++; continue; }
                 // жёлтая «ЗАКРЫТЬ» — ниже трети экрана; верхняя «Закрыть» (Telegram) сюда не попадает
                 if (t.equals("закрыть") && fy > 0.25) { r.close = nearer(r.close, it, mid); continue; }
@@ -246,7 +257,7 @@ public final class Ads {
             // 4. «СМОТРЕТЬ» — запускаем следующую рекламу
             if (st.page && st.watch != null) {
                 // реклама уже была на экране и закончилась (страница снова видна > 2,5 с) — стадию сбрасываем
-                if ("playing".equals(stage) && sawOverlay && now - lastOther > 2500) { stage = "page"; watchTries = 0; }
+                if ("playing".equals(stage) && sawOverlay && now - lastOther > 5000) { stage = "page"; watchTries = 0; }
                 if ("playing".equals(stage)) {
                     // реклама уже запущена; если экран рекламы так и не появился — нажатие промахнулось, повторяем
                     boolean retry = !sawOverlay && now - stageT > 6000;
@@ -264,7 +275,7 @@ public final class Ads {
 
             // 5. Страница рекламы без кнопок
             if (st.page) {
-                if ("playing".equals(stage) && !(sawOverlay && now - lastOther > 2500)) { bot.sleep(300); if (now - stageT > waitCap + maxWait) stage = "page"; continue; }
+                if ("playing".equals(stage) && !(sawOverlay && now - lastOther > 5000)) { bot.sleep(300); if (now - stageT > waitCap + maxWait) stage = "page"; continue; }
                 stage = "page";
                 if (st.soon > 0) return done(true, "доступная реклама закончилась — у следующей награды «Скоро»", got0);
                 if (++idle >= 5) return done(true, "кнопок «Смотреть» и «Забрать» больше нет", got0);
@@ -275,6 +286,7 @@ public final class Ads {
             // 6. Ничего не узнаём: настоящая реклама, загрузка или другой экран
             lastOther = now;
             if ("playing".equals(stage)) {
+                sawOverlay = true; watchTries = 0;   // экран рекламы был — нажатие «Смотреть» сработало
                 if (adSince == 0) { adSince = now; stt.adsReal++; }
                 if (!closeReal) {
                     // Ничего не нажимаем: реклама закончится сама, награда появится в окне игры («ЗАБРАТЬ»)

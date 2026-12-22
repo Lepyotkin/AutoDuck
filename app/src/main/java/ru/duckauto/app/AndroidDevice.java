@@ -114,11 +114,19 @@ final class AndroidDevice implements Device {
     }
 
     @Override public List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
+        return scan(re, maxLen, zone, gameOnly, cfg.b("readFront"));
+    }
+
+    @Override public List<Item> scanLoose(Pattern re, int maxLen, Zone zone, boolean gameOnly) {
+        return scan(re, maxLen, zone, gameOnly, false);
+    }
+
+    private List<Item> scan(Pattern re, int maxLen, Zone zone, boolean gameOnly, boolean front) {
         Scan s = new Scan();
         s.re = re;
         s.maxLen = maxLen;
         s.zone = zone;
-        s.front = cfg.b("readFront");
+        s.front = front;
         for (AccessibilityNodeInfo root : roots(gameOnly)) walk(root, 0, s);
         return s.out;
     }
