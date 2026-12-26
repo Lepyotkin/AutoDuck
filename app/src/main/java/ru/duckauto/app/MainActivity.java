@@ -201,9 +201,7 @@ public final class MainActivity extends Activity {
             {Bot.FEED, "🍽", "Кормление", "Утки по списку", "3A2F12"},
             {Bot.ADS, "📺", "Реклама", "Награды за просмотр", "1D2B4D"},
             {Bot.MERGE, "🧩", "Мердж", "Соединять предметы", "16352A"},
-            {Bot.TOUR, "🏆", "Турнир", "Сдавать заказы", "3D2716"},
             {Bot.OPEN, "🎁", "Открывать", "Только сундуки", "3A1D31"},
-            {Bot.SORT, "🧹", "Порядок", "Упорядочить поле", "2A2548"},
         };
         for (int i = 0; i < modes.length; i += 2) {
             LinearLayout row = new LinearLayout(this);
@@ -366,8 +364,6 @@ public final class MainActivity extends Activity {
         String pkg = cfg.s("gamePkg");
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
         String hint = Bot.ADS.equals(mode) ? "Бот сам откроет «Задания» → «Реклама»."
-            
-            : Bot.TOUR.equals(mode) ? "Откройте экран мерджа с полосой заказов — бот будет нажимать «СДАТЬ» и подбирать недостающие предметы."
             : Bot.isMergeLike(mode) ? "Откройте экран мерджа — бот начнёт через пару секунд."
             : "Откройте экран кормления уток — бот начнёт через пару секунд.";
         Toast.makeText(this, hint, Toast.LENGTH_LONG).show();

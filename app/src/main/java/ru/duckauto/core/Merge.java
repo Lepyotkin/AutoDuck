@@ -639,7 +639,7 @@ public final class Merge {
     private int busyWaits;   // подряд пауз «игра завершает объединения» без единого соединения
     private int autoHold, fails0, switches, gestureLogs, gen;   // способ жеста в режиме «auto» (0 — линия, >0 — с удержанием)
     private int badField, rwSame;
-    private int huntLvl, huntCap = 9;                                   // подбор под заказ: уровень (0 — нет) и самые «дальние» соединения, которые ещё разрешены
+    private int huntLvl;                                   // подбор под заказ: 0 — нет, 1 — заказ ждёт
     private final Set<Integer> protect = new HashSet<>();               // ячейки, которые нельзя соединять (игра подсветила их зелёной рамкой: предмет нужен заказу)
     private double rwX, rwY;
     private long lastSay, lastSeq = -1, nextWin, rwFirst;
@@ -904,8 +904,7 @@ public final class Merge {
         List<MItem> order = order();
         if (huntLvl > 0) {   // заказ ждёт: сначала соединения, после которых на поле появится недостающий предмет
             final Map<String, Integer> sc = huntScores(order, pool);
-            List<MItem> l = new ArrayList<>();
-            for (MItem it : order) if (sc.get(it.id) <= huntCap) l.add(it);
+            List<MItem> l = new ArrayList<>(order);
             Collections.sort(l, new Comparator<MItem>() {
                 @Override public int compare(MItem a, MItem b) { return sc.get(a.id) - sc.get(b.id); }
             });
@@ -1651,14 +1650,9 @@ public final class Merge {
         }
     }
 
-    /** Основной цикл режима «Мердж». */
-    public void body() { body(false); }
-
-    /** tournament — режим «Турнир» вместе с мерджем: заказы сдаются при каждой возможности. */
-    public void body(boolean tournament) {
-        final boolean tourOn = tournament || cfg.b("mTourAlso");
-        // «Турнир» без «соединять всё»: соединяем только то, что подбирает недостающие предметы, пока заказ ждёт
-        final boolean onlyHunt = tournament && !cfg.b("mTourMerge");
+    /** Основной цикл режима «Мердж». Сдачу заказов турнира включают кнопкой на панели («mTourAlso»), в том числе на ходу. */
+    public void body() {
+        boolean tourWas = cfg.b("mTourAlso");
         reset();
         items = load(cfg);
         cats = loadCats(cfg);
@@ -1667,7 +1661,7 @@ public final class Merge {
         Set<Integer> busy = new HashSet<>();
         int grabFail = 0, idleN = 0;
         long idleSince = 0;
-        bot.say((tournament ? "🏆 Турнир: запуск…" : "🧩 Мердж: запуск…") + bot.stopSummary());
+        bot.say("🧩 Мердж: запуск…" + bot.stopSummary());
         bot.sleep(300);
         while (bot.isRunning()) {
             if (!bot.waitIfPaused()) break;
@@ -1675,9 +1669,12 @@ public final class Merge {
             String why = stopWhy(null);
             if (why != null) { bot.autoStop(why); break; }
             boolean deliver = false;
+            final boolean tourOn = cfg.b("mTourAlso");
+            if (tourOn && !tourWas) bot.tour.reset();   // сдачу включили на ходу — ожидание заказов считаем с этого момента
+            tourWas = tourOn;
             if (tourOn) {   // сдача заказов важнее соединений: пока кнопка «СДАТЬ» видна, новых соединений не начинаем
                 why = bot.tour.stopWhy();
-                if (why == null && tournament) why = bot.tour.idleWhy();
+                if (why == null) why = bot.tour.idleWhy();
                 if (why != null) { bot.autoStop(why); break; }
                 deliver = bot.tour.offer();
                 if (deliver && pend.isEmpty() && bot.tour.step(false)) { idleSince = 0; idleN = 0; continue; }
@@ -1708,11 +1705,9 @@ public final class Merge {
             int limit = Math.max(1, Math.min(8, cfg.i("mMulti")));
             // заказ ждёт без кнопки: предметы, нужные заказу (зелёная рамка), не трогаем; соединяем то, что даст недостающие
             huntLvl = tourOn ? bot.tour.huntLevel() : 0;
-            huntCap = onlyHunt && huntLvl == 1 ? 1 : 9;
             protect.clear();
             if (tourOn) for (Cell c : cells) if (!c.masked && highlighted(f, c)) protect.add(c.idx);
-            if (onlyHunt) limit = Math.min(limit, 2);
-            List<Pair> ps = onlyHunt && huntLvl == 0 ? new ArrayList<Pair>() : plan(sc.dets, limit, dev.now());
+            List<Pair> ps = plan(sc.dets, limit, dev.now());
             int lim = cfg.i("mStopMerges");
             if (lim > 0) {   // не начинать больше, чем нужно до остановки
                 int left = lim - merges - pend.size();
@@ -1734,19 +1729,13 @@ public final class Merge {
                     bot.sleep(40);
                     continue;
                 }
-                if (!tournament) {   // в турнире тишину отслеживает «mTourIdle» (заказов нет)
-                    if (idleSince == 0) idleSince = dev.now();
-                    double stopMin = cfg.d("mIdleStop");
-                    if (stopMin > 0 && dev.now() - idleSince >= stopMin * 60000) {
-                        bot.autoStop("нечего соединять уже " + Bot.trim(stopMin) + " мин.");
-                        break;
-                    }
+                if (idleSince == 0) idleSince = dev.now();
+                double stopMin = cfg.d("mIdleStop");
+                if (stopMin > 0 && dev.now() - idleSince >= stopMin * 60000) {
+                    bot.autoStop("нечего соединять уже " + Bot.trim(stopMin) + " мин.");
+                    break;
                 }
-                if (onlyHunt) {
-                    say("🏆 Жду заказ… сдано: " + bot.stats.delivered + (huntLvl > 0 ? "\nподбираю: подходящих соединений нет" : "") + bot.stopSummary(), false);
-                } else {
-                    say("🧩 Нечего соединять, жду… (соединений: " + merges + ")" + (sc.unknown > 0 ? "\nне опознано ячеек: " + sc.unknown : "") + bot.stopSummary(), false);
-                }
+                say("🧩 Нечего соединять, жду… (соединений: " + merges + (tourOn ? ", сдано заказов: " + bot.stats.delivered : "") + ")" + (sc.unknown > 0 ? "\nне опознано ячеек: " + sc.unknown : "") + bot.stopSummary(), false);
                 long nap = Math.min(cfg.l("mIdle") * (1 + Math.min(idleN++, 4)), 6000);
                 if (tourOn) nap = Math.min(nap, Math.max(150, cfg.l("mTourPoll")));   // кнопка «СДАТЬ» может появиться в любой момент
                 bot.sleepChecked(nap);

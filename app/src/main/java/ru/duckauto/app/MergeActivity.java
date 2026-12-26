@@ -1223,7 +1223,7 @@ public final class MergeActivity extends Activity {
         if (e == null) { Ui.info(this, "Служба выключена", "Сначала включите службу «Duck Auto» в спецвозможностях (главный экран)."); return; }
         String p = e.problem(mode);
         if (p != null) { Ui.info(this, "Нужна настройка", p); return; }
-        cfg.set("mode", mode);
+        cfg.set("mode", Bot.SORT.equals(mode) ? Bot.MERGE : mode);   // «Упорядочить» — разовое действие, не режим
         String pkg = cfg.s("gamePkg");
         Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
         Toast.makeText(this, "Откройте экран мерджа — бот начнёт через пару секунд.", Toast.LENGTH_LONG).show();

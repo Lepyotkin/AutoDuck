@@ -22,8 +22,8 @@ import ru.duckauto.core.Cfg;
  * Окно типа «overlay службы спецвозможностей» — отдельное разрешение «поверх других окон» не нужно.
  */
 final class Panel {
-    private static final String[] MODES = {Bot.FEED, Bot.ADS, Bot.MERGE, Bot.OPEN, Bot.TOUR, Bot.SORT};
-    private static final String[] MODE_ICONS = {"🍽", "📺", "🧩", "🎁", "🏆", "🧹"};
+    private static final String[] MODES = {Bot.FEED, Bot.ADS, Bot.MERGE, Bot.OPEN};
+    private static final String[] MODE_ICONS = {"🍽", "📺", "🧩", "🎁"};
 
     private final DuckService svc;
     private final Cfg cfg;
@@ -33,7 +33,7 @@ final class Panel {
     private final float density;
 
     private LinearLayout root, row, row2, row3;
-    private TextView status, handle, bMode, bSnap, bName, bPlay, bStop, bMenu, bMin, bClose, arrow, cMerges, cQueue, cTime;
+    private TextView status, handle, bMode, bSnap, bName, bSort, bPlay, bStop, bMenu, bMin, bClose, arrow, cMerges, cQueue, cTime, cTour;
     private PanelDialog dlg;
     private boolean resumeAfter;   // бот стоял на паузе из-за открытого окна панели — после закрытия продолжаем
     private WindowManager.LayoutParams lp;
@@ -135,6 +135,9 @@ final class Panel {
         bName = button("🏷 Названия", 0xFF2B3347, new View.OnClickListener() {
             @Override public void onClick(View v) { snapField(true); }
         });
+        bSort = button("🧹 Порядок", 0xFF2B3347, new View.OnClickListener() {
+            @Override public void onClick(View v) { sortField(); }
+        });
         bPlay = button("▶", 0xFF1F9D55, new View.OnClickListener() {
             @Override public void onClick(View v) { onPlay(); }
         });
@@ -164,7 +167,7 @@ final class Panel {
         row.addView(bClose);
         root.addView(row);
 
-        // второй ряд — только в режиме «Мердж» и пока бот стоит: съём поля и автоназвание предметов
+        // второй ряд — пока бот стоит: съём поля, автоназвание и (в «Мердже») упорядочивание
         row2 = new LinearLayout(svc);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
@@ -172,6 +175,8 @@ final class Panel {
         bName.setTextSize(13);
         row2.addView(bSnap);
         row2.addView(bName);
+        bSort.setTextSize(13);
+        row2.addView(bSort);
         root.addView(row2);
 
         // третий ряд — условия остановки мерджа: нажатие открывает окно с кнопками «−/+»
@@ -199,6 +204,15 @@ final class Panel {
         row3.addView(cMerges);
         row3.addView(cQueue);
         row3.addView(cTime);
+        cTour = chip(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean on = !cfg.b("mTourAlso");
+                cfg.set("mTourAlso", Boolean.valueOf(on));
+                updateChips();
+                bot.dev.toast(on ? "Сдача заказов турнира включена" : "Сдача заказов турнира выключена");
+            }
+        });
+        row3.addView(cTour);
         root.addView(row3);
         dlg = new PanelDialog(svc);
 
@@ -506,7 +520,19 @@ final class Panel {
         boolean run = bot.isRunning();
         cMerges.setText("🔁 " + (run && m > 0 ? bot.stats.merges + "/" : "") + lim(m));
         cQueue.setText("🥚 ≤" + lim(cfg.d("mStopQueue")));
+        boolean tour = cfg.b("mTourAlso");
+        cTour.setText(tour ? "🏆 вкл" : "🏆 выкл");
+        cTour.setTextColor(tour ? 0xFF1D2433 : 0xFFCDD3E2);
+        cTour.setBackground(Ui.ripple(round(tour ? 0xFFFFC62B : 0xFF232B3F, dp(12)), dp(12), 0x33FFFFFF));
         cTime.setText("⏱ " + lim(cfg.d("stopMinutes")) + (cfg.d("stopMinutes") > 0 ? " мин" : ""));
+    }
+
+    /** 🧹: разовая расстановка предметов по порядку; выбранный режим не меняется. */
+    private void sortField() {
+        if (bot.isRunning()) { bot.dev.toast("Сначала остановите ■"); return; }
+        Engine e = Engine.get();
+        String p = e != null ? e.start(Bot.SORT) : "Служба не готова";
+        if (p != null) status.setText(p);
     }
 
     private void onPlay() {
@@ -543,7 +569,10 @@ final class Panel {
         boolean merge = Bot.MERGE.equals(cfg.s("mode")) || Bot.OPEN.equals(cfg.s("mode"));
         bSnap.setVisibility(cfg.b("panelSnap") && merge ? View.VISIBLE : View.GONE);
         bName.setVisibility(cfg.b("panelName") && merge ? View.VISIBLE : View.GONE);
-        row2.setVisibility(!collapsed && !run && merge && (cfg.b("panelSnap") || cfg.b("panelName")) ? View.VISIBLE : View.GONE);
+        boolean mergeMode = Bot.MERGE.equals(cfg.s("mode"));
+        bSort.setVisibility(mergeMode ? View.VISIBLE : View.GONE);
+        cTour.setVisibility(mergeMode ? View.VISIBLE : View.GONE);
+        row2.setVisibility(!collapsed && !run && merge && (mergeMode || cfg.b("panelSnap") || cfg.b("panelName")) ? View.VISIBLE : View.GONE);
         row3.setVisibility(!collapsed && merge ? View.VISIBLE : View.GONE);
         updateChips();
         bPlay.setText(!run ? "▶" : pause ? "▶" : "❚❚");

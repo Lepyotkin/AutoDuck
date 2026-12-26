@@ -133,15 +133,12 @@ public final class Tour {
 
     /**
      * Подбор предметов под заказ: 0 — не нужен (кнопка есть или заказ ждёт недолго, или подбор выключен);
-     * 1 — заказ ждёт, кнопки нет: соединяем так, чтобы появились недостающие предметы;
-     * 2 — ждёт слишком долго: подходящего соединения нет, можно соединять что угодно.
+     * 1 — заказ ждёт, кнопки нет: сначала соединяем то, что даст недостающие предметы.
      */
     int huntLevel() {
         if (!cfg.b("mTourHunt")) return 0;
         long idle = dev.now() - lastBtn;
-        if (idle < (long) (Math.max(0, cfg.d("mTourHuntAfter")) * 1000)) return 0;
-        double all = cfg.d("mTourHuntAll");
-        return all > 0 && idle >= (long) (all * 1000) ? 2 : 1;
+        return idle < (long) (Math.max(0, cfg.d("mTourHuntAfter")) * 1000) ? 0 : 1;
     }
 
     /** Сколько секунд заказ ждёт без кнопки (для статуса). */
@@ -216,48 +213,6 @@ public final class Tour {
         int m = cfg.i("mTourMax");
         if (m > 0 && bot.stats.delivered >= m) return "сдано заказов: " + bot.stats.delivered;
         return null;
-    }
-
-    // ---------- режим «Турнир» без мерджа ----------
-    private long nextWin;
-
-    private boolean windowsClosed() {
-        try {
-            Reader.State st = bot.reader.analyze(bot.reader.watchItems(), null);
-            if (st.win != null || st.popup) {
-                bot.say("🪟 Закрываю окно…");
-                bot.feed.dismissWindows();
-                bot.sleep(500);
-                return true;
-            }
-        } catch (Types.Stopped e) {
-            throw e;
-        } catch (RuntimeException e) {
-            dev.log("tour", "проверка окон: " + e);
-        }
-        return false;
-    }
-
-    /** Режим «Турнир»: только сдаёт заказы. Поле и снимки экрана не нужны — всё по тексту. */
-    public void body() {
-        reset();
-        bot.say("🏆 Турнир: запуск…" + bot.stopSummary());
-        bot.sleep(300);
-        while (bot.isRunning()) {
-            if (!bot.waitIfPaused()) break;
-            if (bot.guardCheck(1500)) continue;
-            String why = stopWhy();
-            if (why != null) { bot.autoStop(why); break; }
-            if (cfg.d("mWinEvery") > 0 && dev.now() >= nextWin) {
-                nextWin = dev.now() + (long) (Math.max(2, cfg.d("mWinEvery")) * 1000);
-                if (windowsClosed()) continue;
-            }
-            if (step(false)) continue;
-            why = idleWhy();
-            if (why != null) { bot.autoStop(why); break; }
-            bot.say("🏆 Жду заказ… сдано: " + bot.stats.delivered + bot.stopSummary());
-            bot.sleepChecked(Math.max(150, cfg.l("mTourPoll")));
-        }
     }
 
     // ---------- «что видит бот» ----------

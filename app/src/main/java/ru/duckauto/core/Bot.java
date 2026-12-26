@@ -11,7 +11,7 @@ public final class Bot {
     /** Пакет самого приложения: панель управления не считается «уходом из игры». */
     public static String OWN = "ru.duckauto";
 
-    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort", OPEN = "open", TOUR = "tour";
+    public static final String FEED = "feed", ADS = "ads", MERGE = "merge", SORT = "sort", OPEN = "open";
 
     /** Режимы, которые работают с полем мерджа. */
     public static boolean isMergeLike(String m) { return MERGE.equals(m) || SORT.equals(m) || OPEN.equals(m); }
@@ -96,7 +96,6 @@ public final class Bot {
         if (MERGE.equals(m)) return "Мердж";
         if (SORT.equals(m)) return "Упорядочивание поля";
         if (OPEN.equals(m)) return "Открывание предметов";
-        if (TOUR.equals(m)) return "Турнир";
         return "Кормление";
     }
 
@@ -128,7 +127,7 @@ public final class Bot {
     }
 
     private void prepare(String m) {
-        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m) && !OPEN.equals(m) && !TOUR.equals(m)) m = FEED;
+        if (!FEED.equals(m) && !ADS.equals(m) && !MERGE.equals(m) && !SORT.equals(m) && !OPEN.equals(m)) m = FEED;
         mode = m;
         stats = new Stats();
         stats.start = dev.now();
@@ -152,8 +151,6 @@ public final class Bot {
                 runGuarded("feed", new Runnable() { @Override public void run() { feed.body(); } });
             } else if (MERGE.equals(m)) {
                 runGuarded("merge", new Runnable() { @Override public void run() { merge.body(); } });
-            } else if (TOUR.equals(m)) {
-                runGuarded("tour", new Runnable() { @Override public void run() { if (tourCanMerge()) merge.body(true); else tour.body(); } });
             } else if (OPEN.equals(m)) {
                 runGuarded("open", new Runnable() { @Override public void run() { merge.openBody(); } });
             } else if (SORT.equals(m)) {
@@ -168,26 +165,6 @@ public final class Bot {
             if (running) stop("ошибка: " + t);
         }
         if (running) stop(null);
-    }
-
-    /**
-     * В «Турнире» поле используется, если включено «соединять» или «подбирать предметы под заказ» — и если поле настроено и есть снимки.
-     * Иначе бот только сдаёт заказы (это работает по тексту, без снимков).
-     */
-    private boolean tourCanMerge() {
-        if (!cfg.b("mTourMerge") && !cfg.b("mTourHunt")) return false;
-        String p = merge.problem();
-        if (p != null) {
-            dev.log("tour", "поле не используется: " + p);
-            toast("Турнир: поле мерджа не настроено — только сдаю заказы");
-            return false;
-        }
-        if (dev.frame() == null) {
-            dev.log("tour", "поле не используется: нет снимков экрана");
-            toast("Турнир: нет снимков экрана — только сдаю заказы");
-            return false;
-        }
-        return true;
     }
 
     // ---------- стоп / пауза ----------

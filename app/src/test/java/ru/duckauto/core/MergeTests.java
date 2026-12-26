@@ -281,6 +281,14 @@ public class MergeTests {
         check(b0.merge.problemOpen() != null, "без предметов «открывать нажатием» режим не запускается");
     }
 
+    /** Мердж с настроенным полем и включённой сдачей заказов; остановки «нечего соединять» нет. */
+    static Bot tourBot(MergeSim sim, Cfg c) {
+        Bot b = setup(sim, c, 1);
+        c.set("mIdleStop", Double.valueOf(0));
+        c.set("mTourAlso", Boolean.TRUE);
+        return b;
+    }
+
     /** Турнир: «СДАТЬ» нажимается, когда кнопка встала на место; стоп по числу сдач, по тишине; не срабатывает — не долбим. */
     static void tournament() {
         // 1. кнопка выезжает с края экрана; стоп после четырёх сдач (счёт у кубка бот не читает — он на экране только до вступления)
@@ -290,9 +298,9 @@ public class MergeTests {
         sim.tourStart();
         Cfg c = cfg();
         c.set("mTourMax", Double.valueOf(4));
-        final Bot b = bot(sim, c);
+        final Bot b = tourBot(sim, c);
         sim.at(600000, () -> b.stop("тест: завис"));
-        b.runSync(Bot.TOUR);
+        b.runSync(Bot.MERGE);
         check(b.lastEnd().contains("сдано заказов: 4"), "остановка по числу сдач: " + b.lastEnd());
         eq(4, sim.tourDelivered, "сдано четыре заказа");
         eq(4, b.stats.delivered, "в отчёте: сдано 4");
@@ -304,9 +312,9 @@ public class MergeTests {
         s2.tourStart();
         Cfg c2 = cfg();
         c2.set("mTourIdle", Double.valueOf(0.05));
-        final Bot b2 = bot(s2, c2);
+        final Bot b2 = tourBot(s2, c2);
         s2.at(600000, () -> b2.stop("тест: завис"));
-        b2.runSync(Bot.TOUR);
+        b2.runSync(Bot.MERGE);
         check(b2.lastEnd().contains("заказов нет"), "стоп по тишине: " + b2.lastEnd());
         eq(2, s2.tourDelivered, "обе сдачи прошли");
 
@@ -316,9 +324,9 @@ public class MergeTests {
         s3.tourWorks = false;
         s3.tourStart();
         Cfg c3 = cfg();
-        final Bot b3 = bot(s3, c3);
+        final Bot b3 = tourBot(s3, c3);
         s3.at(60000, () -> b3.stop("тест: время вышло"));
-        b3.runSync(Bot.TOUR);
+        b3.runSync(Bot.MERGE);
         eq(0, s3.tourDelivered, "ничего не сдано");
         check(s3.tourBtnTaps >= 2 && s3.tourBtnTaps <= 14, "нажатий за минуту: " + s3.tourBtnTaps);
 
@@ -328,9 +336,9 @@ public class MergeTests {
         s4.tourStart();
         Cfg c4 = cfg();
         c4.set("mTourMax", Double.valueOf(3));
-        final Bot b4 = bot(s4, c4);
+        final Bot b4 = tourBot(s4, c4);
         s4.at(600000, () -> b4.stop("тест: завис"));
-        b4.runSync(Bot.TOUR);
+        b4.runSync(Bot.MERGE);
         check(b4.lastEnd().contains("сдано заказов: 3"), "стоп по числу сдач: " + b4.lastEnd());
 
         // 5. проверка «что видит бот»
@@ -348,9 +356,9 @@ public class MergeTests {
         q.tourStart();
         Cfg cq = cfg();
         cq.set("mTourIdle", Double.valueOf(0.05));
-        final Bot bq = bot(q, cq);
+        final Bot bq = tourBot(q, cq);
         q.at(600000, () -> bq.stop("тест: завис"));
-        bq.runSync(Bot.TOUR);
+        bq.runSync(Bot.MERGE);
         eq(3, q.tourDelivered, "быстрые покупатели: все три сдачи прошли");
         eq(3, bq.stats.delivered, "и в отчёте три, без «не сработала»");
         eq(3, q.tourBtnTaps, "по каждой кнопке нажали один раз");
@@ -371,10 +379,11 @@ public class MergeTests {
         s7.tourOrders = 4;
         s7.tourStart();
         Cfg c7 = cfg();
-        c7.set("mTourMerge", Boolean.TRUE);
+        c7.set("mTourAlso", Boolean.TRUE);
         c7.set("mTourIdle", Double.valueOf(3));   // в турнире мердж сам не останавливается: ждёт новые заказы
         Bot b7 = setup(s7, c7, 1, 2, 3, 4, 5);
-        b7.runSync(Bot.TOUR);
+        c7.set("mIdleStop", Double.valueOf(0));
+        b7.runSync(Bot.MERGE);
         eq(0, s7.pairsLeft(), "в режиме «Турнир + соединять» поле доведено до конца");
         eq(4, s7.tourDelivered, "заказы сданы");
         check(b7.lastEnd().contains("заказов нет"), "остановка по тишине заказов: " + b7.lastEnd());
@@ -449,9 +458,9 @@ public class MergeTests {
             s.tourStart();
             Cfg c = cfg();
             c.set("mTourIdle", Double.valueOf(0.05));
-            final Bot bb = bot(s, c);
+            final Bot bb = tourBot(s, c);
             s.at(600000, () -> bb.stop("тест: завис"));
-            bb.runSync(Bot.TOUR);
+            bb.runSync(Bot.MERGE);
             eq(2, s.tourDelivered, "надпись «" + label + "»: обе сдачи прошли");
         }
     }
@@ -469,17 +478,17 @@ public class MergeTests {
             sim.put(0, 0, 1).put(0, 1, 1).put(0, 2, 1).put(0, 3, 1).put(2, 0, 2).put(2, 1, 2).put(2, 2, 2).put(4, 0, 5).put(4, 1, 5);
             sim.tourNeeds.add(6);
             Cfg c = cfg();
-            final Bot b = bot(sim, c);
+            c.set("mTourHuntAfter", Double.valueOf(0));
+            final Bot b = tourBot(sim, c);
             Map<Integer, String> ids = teach(sim, b, c, new HashSet<>(Arrays.asList(2)), 1, 2, 5, 6);
             Merge.setNext(c, ids.get(1), ids.get(2));
             Merge.setNext(c, ids.get(5), ids.get(6));
             c.set("mStopMerges", Double.valueOf(1));
             if (variant == 1) {   // подбор выключен, соединяем всё подряд по списку
                 c.set("mTourHunt", Boolean.FALSE);
-                c.set("mTourMerge", Boolean.TRUE);
             }
             sim.at(300000, () -> b.stop("тест: завис"));
-            b.runSync(Bot.TOUR);
+            b.runSync(Bot.MERGE);
             eq(1, sim.mergedTypes.size(), "одно соединение (вариант " + variant + ")");
             eq(variant == 0 ? 5 : 1, sim.mergedTypes.get(0).intValue(), "первым соединили " + (variant == 0 ? "то, что даёт недостающий предмет" : "по списку"));
         }
@@ -491,17 +500,16 @@ public class MergeTests {
         s2.put(0, 0, 1).put(0, 1, 1).put(0, 2, 1).put(0, 3, 1).put(2, 0, 2).put(2, 1, 2).put(2, 2, 2).put(4, 0, 5).put(4, 1, 5);
         s2.tourNeeds.add(6);
         Cfg c2 = cfg();
-        final Bot b2 = bot(s2, c2);
+        final Bot b2 = tourBot(s2, c2);
+        c2.set("mTourHuntAfter", Double.valueOf(0));
         Map<Integer, String> ids2 = teach(s2, b2, c2, new HashSet<>(Arrays.asList(2)), 1, 2, 5, 6);
         Merge.setNext(c2, ids2.get(1), ids2.get(2));
         Merge.setNext(c2, ids2.get(5), ids2.get(6));
         c2.set("mTourMax", Double.valueOf(1));
         s2.at(300000, () -> b2.stop("тест: завис"));
-        b2.runSync(Bot.TOUR);
+        b2.runSync(Bot.MERGE);
         check(b2.lastEnd().contains("сдано заказов: 1"), "остановка после сдачи: " + b2.lastEnd());
         eq(1, s2.tourDelivered, "заказ сдан");
-        eq(1, s2.merged, "для этого хватило одного соединения");
-        check(s2.pairsLeft() > 0, "остальные пары на поле не тронуты");
 
         // 3. предмет, подсвеченный зелёной рамкой, не соединяют: ближайшая пара — с ним, но берут другую
         final MergeSim s3 = new MergeSim(7, 7);
@@ -1339,7 +1347,7 @@ public class MergeTests {
         eq(0, byId(c, a.id).tol, "сброс на общий");
     }
 
-    /** Слитый переключатель окон: старое «mWinCheck: false» даёт интервал 0; выбранный режим «Турнир» переживает перезапуск. */
+    /** Слитый переключатель окон: старое «mWinCheck: false» даёт интервал 0; убранный режим «Турнир» превращается в мердж со сдачей. */
     static void settingsMigration() {
         final String raw = "{\"mWinCheck\": false, \"mWinEvery\": 8, \"mode\": \"tour\"}";
         Cfg c = new Cfg(new Cfg.Store() {
@@ -1347,7 +1355,8 @@ public class MergeTests {
             @Override public void save(String json) { }
         });
         eq(0.0, c.d("mWinEvery"), "выключенная проверка окон → интервал 0");
-        eq("tour", c.s("mode"), "режим «Турнир» не сбрасывается");
+        eq("merge", c.s("mode"), "убранный режим «Турнир» → мердж");
+        check(c.b("mTourAlso"), "и сдача заказов включена");
         check(!c.has("mWinCheck"), "старого ключа больше нет");
         Cfg d = cfg();
         eq(8.0, d.d("mWinEvery"), "по умолчанию окна проверяются раз в 8 с");

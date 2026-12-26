@@ -32,10 +32,17 @@ public final class Cfg {
         if (raw != null && raw.length() > 1) {
             try { merge(Json.parseObject(raw), false); } catch (RuntimeException e) { /* битый файл — остаются значения по умолчанию */ }
         }
-        // режим «Кормление + реклама по кругу» убран — в старых настройках он мог остаться выбранным
+        fixMode();
+    }
+
+    /** Убранные режимы в старых настройках: «Турнир» → мердж со сдачей заказов, «Порядок» → мердж, прочее → кормление. */
+    private void fixMode() {
         Object mode = m.get("mode");
-        if (!Bot.FEED.equals(mode) && !Bot.ADS.equals(mode) && !Bot.MERGE.equals(mode) && !Bot.SORT.equals(mode)
-            && !Bot.OPEN.equals(mode) && !Bot.TOUR.equals(mode)) m.put("mode", Bot.FEED);
+        if ("tour".equals(mode)) {
+            m.put("mTourAlso", Boolean.TRUE);
+            m.put("mode", Bot.MERGE);
+        } else if (Bot.SORT.equals(mode)) m.put("mode", Bot.MERGE);
+        else if (!Bot.FEED.equals(mode) && !Bot.ADS.equals(mode) && !Bot.MERGE.equals(mode) && !Bot.OPEN.equals(mode)) m.put("mode", Bot.FEED);
     }
 
     // ---------- чтение ----------
@@ -224,6 +231,7 @@ public final class Cfg {
             for (String k : new String[]{"gamePkg", "gameName", "totalClicks", "totalAds", "onboarded", "mItems", "mCats"}) src.remove(k);
         }
         int n = merge(src, true);
+        fixMode();
         save();
         return n;
     }
@@ -292,7 +300,7 @@ public final class Cfg {
     public static Map<String, Object> defaults() {
         Map<String, Object> d = new LinkedHashMap<>();
         // ----- общие -----
-        d.put("mode", "feed");            // режим по умолчанию: feed | ads | merge | sort
+        d.put("mode", "feed");            // режим по умолчанию: feed | ads | merge | open
         d.put("panelX", -1.0); d.put("panelY", -1.0);
         d.put("panelArrow", false);       // панель свёрнута в стрелку у края
         d.put("panelSide", "l");          // у какого края стрелка: l | r
@@ -422,11 +430,9 @@ public final class Cfg {
         Map<String, Object> tz = new LinkedHashMap<>();
         tz.put("x1", 0.0); tz.put("x2", 1.0); tz.put("y1", 0.10); tz.put("y2", 0.31);
         d.put("mTourZone", tz);           // где над полем полоса заказов: кнопка «СДАТЬ»
-        d.put("mTourMerge", false);       // в режиме «Турнир» соединять всё подряд между сдачами (выключено — только подбор недостающих предметов)
         d.put("mTourHunt", true);         // подбирать предметы под заказы: пока заказ ждёт, соединять так, чтобы появились недостающие предметы
         d.put("mTourHuntAfter", 2.5);     // через сколько секунд без кнопки «СДАТЬ» начинать подбор
-        d.put("mTourHuntAll", 30.0);      // через сколько секунд без кнопки соединять уже что угодно (0 — только подбор)
-        d.put("mTourAlso", false);        // в режиме «Мердж» тоже сдавать заказы турнира
+        d.put("mTourAlso", false);        // сдавать заказы турнира во время мерджа (кнопка 🏆 на панели)
         d.put("mTourMax", 0.0);           // остановиться после стольких сдач (0 — не останавливать)
         d.put("mTourIdle", 0.0);          // остановиться, если заказов нет столько минут (0 — ждать)
         d.put("mTourWait", 2500.0);       // сколько ждать подтверждение сдачи (уход кнопки), мс
